@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-tema="creme">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leitor">
+<meta name="theme-color" content="#f1e8d6">
+<title>Leitor — controle</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="celular.css">
+<script src="config.js"></script>
+</head>
+<body class="cel">
+
+<main id="p-carregando" class="pagina centro"><p class="suave">Carregando…</p></main>
+
+<main id="p-entrar" class="pagina" hidden>
+  <p class="marca">Leitor</p>
+  <h1 id="e-titulo">Entre para controlar a TV</h1>
+  <p id="e-codigo-aviso" class="nota" hidden></p>
+  <form id="f-entrar" class="form" novalidate>
+    <label>E-mail<input id="e-email" type="email" autocomplete="email" inputmode="email" required></label>
+    <label>Senha<input id="e-senha" type="password" autocomplete="current-password" minlength="6" required></label>
+    <p id="e-erro" class="erro" role="alert"></p>
+    <button class="btn primario" id="e-enviar" type="submit">Entrar</button>
+    <button class="btn texto" id="e-alternar" type="button">Ainda não tenho conta — criar agora</button>
+  </form>
+  <p class="suave pequeno">Seus livros ficam guardados de forma privada na sua conta e só aparecem nos aparelhos que você conectar.</p>
+</main>
+
+<main id="p-app" class="pagina app" hidden>
+  <header class="topo">
+    <button id="tv-pilula" class="pilula" type="button"><span class="ponto" id="tv-ponto"></span><span id="tv-nome">Nenhuma TV conectada</span></button>
+  </header>
+
+  <section id="a-controle" class="aba">
+    <div class="status-tv" id="st-cartao">
+      <p class="rot" id="st-rotulo">Na TV agora</p>
+      <h2 id="st-titulo">—</h2>
+      <p id="st-detalhe" class="suave"></p>
+    </div>
+    <div class="paginar">
+      <button class="btn grande" id="c-ant" type="button" aria-label="Página anterior"><span aria-hidden="true">‹</span> Anterior</button>
+      <button class="btn grande primario" id="c-prox" type="button" aria-label="Próxima página">Próxima <span aria-hidden="true">›</span></button>
+    </div>
+    <button class="btn" id="c-bib" type="button">Mostrar a biblioteca na TV</button>
+    <p id="c-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="a-livros" class="aba" hidden>
+    <label class="btn primario importar">Importar EPUB<input id="l-arquivo" type="file" accept=".epub,application/epub+zip" hidden></label>
+    <p id="l-msg" class="msg" role="status"></p>
+    <button class="btn" id="l-tentar" type="button" hidden>Tentar novamente</button>
+    <ul id="l-lista" class="lista-livros"></ul>
+    <p id="l-vazia" class="suave" hidden>Nenhum livro ainda. Toque em “Importar EPUB” e escolha um arquivo em Arquivos (por exemplo, uma cópia exportada do app Livros).</p>
+  </section>
+
+  <section id="a-indice" class="aba" hidden>
+    <h2 id="i-titulo">Índice</h2>
+    <p id="i-msg" class="suave"></p>
+    <ul id="i-lista" class="lista-indice"></ul>
+  </section>
+
+  <section id="a-aparencia" class="aba" hidden>
+    <p class="suave">As mudanças aparecem na TV na hora. Ajuste olhando para a tela.</p>
+    <div id="ap-linhas" class="ap-linhas"></div>
+    <div class="ap-linha">
+      <span>Progresso na tela</span>
+      <button class="btn mini" id="ap-progresso" type="button"></button>
+    </div>
+    <div class="ap-linha">
+      <span>Lembrete de pausa</span>
+      <button class="btn mini" id="ap-pausa" type="button"></button>
+    </div>
+    <p id="ap-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="a-tv" class="aba" hidden>
+    <h2>TVs conectadas</h2>
+    <ul id="tv-lista" class="lista-tv"></ul>
+    <p id="tv-vazia" class="suave" hidden>Nenhuma TV conectada.</p>
+    <h2>Conectar uma TV</h2>
+    <p class="suave">Abra o site na TV. Aponte a câmera do iPhone para o QR Code ou digite o código mostrado.</p>
+    <form id="f-codigo" class="form linha" novalidate>
+      <input id="tv-codigo" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="Código de 6 dígitos" aria-label="Código da TV">
+      <button class="btn primario" type="submit" id="tv-conectar">Conectar</button>
+    </form>
+    <p id="tv-msg" class="msg" role="status"></p>
+    <h2>Conta</h2>
+    <p class="suave" id="conta-email"></p>
+    <button class="btn" id="sair" type="button">Sair da conta neste iPhone</button>
+  </section>
+
+  <nav class="abas" aria-label="Seções">
+    <button data-aba="a-controle" class="ativa" type="button">Controle</button>
+    <button data-aba="a-livros" type="button">Livros</button>
+    <button data-aba="a-indice" type="button">Índice</button>
+    <button data-aba="a-aparencia" type="button">Aparência</button>
+    <button data-aba="a-tv" type="button">TV</button>
+  </nav>
+</main>
+
+<div id="confirmar" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="cf-texto">
+  <div class="modal-caixa">
+    <p id="cf-texto"></p>
+    <div class="modal-botoes">
+      <button class="btn" id="cf-nao" type="button">Cancelar</button>
+      <button class="btn primario" id="cf-sim" type="button">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<script src="celular.js"></script>
+</body>
+</html>

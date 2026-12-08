@@ -1,0 +1,28 @@
+/*
+VOICE: calmo, discreto, acolhedor — a interface some quando a leitura começa.
+IDEA: a página de um livro bem impresso sobre uma mesa de leitura.
+PICTURE: o próprio texto do livro; capas reais na biblioteca.
+COLOUR e TYPE: papel creme, claro ou grafite; Literata para ler, Atkinson Hyperlegible para controles.
+LAYOUT: uma coluna central; controles grandes nas bordas, só quando chamados.
+*/
+@font-face{font-family:'Literata';src:url('fontes/literata-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'Literata';src:url('fontes/literata-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:'Literata';src:url('fontes/literata-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:'Atkinson Hyperlegible';src:url('fontes/atkinson-hyperlegible-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'Atkinson Hyperlegible';src:url('fontes/atkinson-hyperlegible-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
+
+:root{
+  --fundo:#f1e8d6; --texto:#2a251e; --suave:#6e6555; --linha:rgba(42,37,30,.16);
+  --painel:#fbf6ec; --acento:#8a5a2b; --acento-texto:#fff; --foco:#8a5a2b; --erro:#9b2f22;
+  --ui:'Atkinson Hyperlegible','Helvetica Neue',Arial,sans-serif;
+  --livro:'Literata',Georgia,serif;
+}
+[data-tema=claro]{--fundo:#f8f7f3;--texto:#1f1e1b;--suave:#6b675f;--linha:rgba(31,30,27,.14);--painel:#ffffff;--acento:#2f5d7c;--foco:#2f5d7c}
+[data-tema=creme]{--fundo:#f1e8d6;--texto:#2a251e;--suave:#6e6555;--linha:rgba(42,37,30,.16);--painel:#fbf6ec;--acento:#8a5a2b;--foco:#8a5a2b}
+[data-tema=grafite]{--fundo:#26272a;--texto:#e3e0d8;--suave:#9d998f;--linha:rgba(227,224,216,.16);--painel:#323337;--acento:#c9a46a;--acento-texto:#1f1d19;--foco:#e3c48f;--erro:#f0a394}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--fundo);color:var(--texto);font-family:var(--ui);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+[hidden]{display:none !important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

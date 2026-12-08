@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-tema="creme">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leitor na TV</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="tv.css">
+<script src="config.js"></script>
+</head>
+<body class="tv">
+<div id="seguro">
+
+  <section id="t-inicio" class="tela">
+    <p class="carregando">Carregando…</p>
+  </section>
+
+  <section id="t-conectar" class="tela" hidden>
+    <div class="conectar">
+      <div class="conectar-texto">
+        <p class="marca">Leitor</p>
+        <h1>Conecte seu iPhone para começar</h1>
+        <ol class="passos">
+          <li>Abra a câmera do iPhone e aponte para o código ao lado.</li>
+          <li>Ou abra <strong id="c-endereco"></strong> no Safari e digite o código.</li>
+          <li>Entre na sua conta e confirme a conexão.</li>
+        </ol>
+        <p id="c-estado" class="estado" role="status"></p>
+        <button id="c-tentar" class="botao" data-foco hidden>Tentar novamente</button>
+      </div>
+      <div class="conectar-codigo">
+        <div id="c-qr" class="qr" aria-label="QR Code para conectar o iPhone"></div>
+        <p class="codigo" id="c-codigo" aria-label="Código de conexão">––––––</p>
+        <p id="c-validade" class="validade"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-biblioteca" class="tela" hidden>
+    <header class="bib-topo">
+      <p class="marca">Leitor</p>
+      <div class="bib-acoes" id="bib-topo-acoes">
+        <button class="botao leve" id="b-ajuste" data-foco>Ajustar leitura</button>
+        <button class="botao leve" id="b-atualizar" data-foco>Atualizar</button>
+        <button class="botao leve" id="b-desconectar" data-foco>Desconectar esta TV</button>
+      </div>
+    </header>
+    <div id="bib-continuar"></div>
+    <h2 class="bib-titulo" id="bib-outros-titulo" hidden>Biblioteca</h2>
+    <div id="bib-lista" class="bib-lista"></div>
+    <div id="bib-vazia" class="vazia" hidden>
+      <h1>Sua biblioteca está vazia</h1>
+      <p>No iPhone, abra a aba <strong>Livros</strong> e toque em <strong>Importar EPUB</strong>. O livro aparece aqui em seguida.</p>
+    </div>
+    <p id="bib-conta" class="rodape-conta"></p>
+  </section>
+
+  <section id="t-leitura" class="tela" hidden>
+    <div id="moldura"><div id="livro"></div></div>
+    <div id="rodape" aria-live="off">
+      <span id="r-cap"></span>
+      <span id="r-pct"></span>
+      <div class="r-barra"><i id="r-barra"></i></div>
+    </div>
+    <div id="abrindo" class="abrindo" hidden><p id="abrindo-texto">Abrindo o livro…</p></div>
+    <button class="seta esq" id="b-ant" aria-label="Página anterior">‹</button>
+    <button class="seta dir" id="b-prox" aria-label="Próxima página">›</button>
+    <button class="botao menu-flutuante" id="b-menu">Menu</button>
+  </section>
+
+  <section id="t-ajuste" class="tela" hidden>
+    <div class="ajuste-amostra">
+      <p class="ajuste-dica">Ajuste até ler com conforto de onde você está. Use ↑ ↓ para escolher e ← → para mudar.</p>
+      <div id="amostra" class="amostra">
+        <h2>Capítulo I</h2>
+        <p>A chuva tinha parado pouco antes do anoitecer, e a rua inteira cheirava a terra molhada. Na varanda, sob a luz amarela da lâmpada antiga, ela abriu o livro na página marcada e esperou que as letras se acomodassem diante dos olhos.</p>
+        <p>Não tinha pressa. O capítulo seguinte podia esperar <em>um pouco mais</em>, como sempre esperava, até que o silêncio da casa ficasse do tamanho certo para a história caber dentro dele.</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div id="painel-ajuste" class="painel-ajuste camada" hidden>
+  <div id="ajuste-linhas" class="ajuste-linhas"></div>
+  <button class="botao principal" id="ajuste-pronto" data-foco>Pronto</button>
+</div>
+
+<div id="menu" class="menu camada" hidden>
+  <div class="menu-caixa">
+    <div id="menu-principal" class="menu-painel">
+      <p class="menu-livro" id="menu-livro"></p>
+      <button class="item" data-foco data-acao="fechar">Voltar à leitura</button>
+      <button class="item" data-foco data-acao="indice">Índice</button>
+      <button class="item" data-foco data-acao="aparencia">Aparência</button>
+      <button class="item" data-foco data-acao="progresso">Progresso: <span id="m-progresso"></span></button>
+      <button class="item" data-foco data-acao="pausa">Lembrete de pausa: <span id="m-pausa"></span></button>
+      <button class="item" data-foco data-acao="biblioteca">Biblioteca</button>
+    </div>
+    <div id="menu-indice" class="menu-painel" hidden>
+      <p class="menu-livro">Índice</p>
+      <div id="indice-lista" class="indice-lista"></div>
+    </div>
+  </div>
+</div>
+
+<div id="aviso" class="aviso" role="status" hidden>
+  <span id="aviso-texto"></span>
+  <button class="botao" id="aviso-botao" data-foco hidden></button>
+</div>
+
+<div id="banner-teste" class="banner-teste" hidden>Modo de teste no computador: dados guardados só neste navegador.</div>
+
+<script src="tv.js"></script>
+</body>
+</html>
