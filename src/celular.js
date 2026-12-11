@@ -347,6 +347,19 @@ function renderIndice() {
 }
 
 // ---------------- Trecho da TV, destaques e anotações ----------------
+// Altura da área do livro fixa em pixels; só muda se a largura mudar (girar o celular).
+// Assim a barra do Safari aparecendo e sumindo não faz o leitor se redesenhar e perder o lugar.
+let larguraFixada = 0;
+function fixarAlturaTrecho(forcar) {
+  const w = window.innerWidth;
+  if (!forcar && w === larguraFixada) return;
+  larguraFixada = w;
+  const h = Math.max(280, Math.round(window.innerHeight - 500));
+  document.querySelector('.trecho-moldura').style.height = h + 'px';
+}
+fixarAlturaTrecho(true);
+window.addEventListener('resize', () => fixarAlturaTrecho(false));
+window.addEventListener('orientationchange', () => setTimeout(() => fixarAlturaTrecho(true), 300));
 const trecho = criarTrecho($('trecho'), $('trecho-camada'));
 let trechoCfi = null, abrindoTrecho = null;
 est.destaques = [];
@@ -374,8 +387,12 @@ async function sincronizarTrecho(s) {
     $('trecho-vazio').textContent = 'Carregando o trecho…';
     try {
       const buf = MODO_TESTE ? window.__teste.buffers[l.id] : await arquivoDoLivro(l);
-      // abre onde a TV está; depois disso, quem conduz é o celular
-      await trecho.abrir(l.id, buf.slice(0), est.prefs, s.cfi || null);
+      // abre na posição mais recente: a deste celular (que conduz) ou a da TV, se a TV andou depois
+      const local = trecho.posicaoSalva(l.id);
+      const tvEm = s.movido_em ? Date.parse(s.movido_em) : 0; // quando o texto andou na TV pela última vez
+      const inicio = local && local.cfi && local.em >= tvEm - 3000 ? local.cfi : (s.cfi || (local && local.cfi) || null);
+      await trecho.abrir(l.id, buf.slice(0), est.prefs, inicio);
+      if (inicio && inicio !== s.cfi) trecho.irPara(inicio); // a TV volta para onde o celular estava
       await carregarDestaques(l.id);
       $('trecho-vazio').hidden = true;
       trechoCfi = null;

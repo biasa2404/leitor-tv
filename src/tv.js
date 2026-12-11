@@ -531,6 +531,7 @@ async function abrirLivro(id, cfiDestino) {
 let posPendente = null, posT = null;
 leitor.on('local', l => {
   est.local = l;
+  est.movidoEm = new Date().toISOString();
   $('r-cap').textContent = l.capitulo || '';
   $('r-pct').textContent = l.percentual != null ? pct(l.percentual) : '';
   $('r-barra').style.width = l.percentual != null ? (l.percentual * 100).toFixed(1) + '%' : '0';
@@ -588,7 +589,7 @@ function enviarStatus() {
     s.livro_id = est.livro.id; s.titulo = est.livro.titulo;
     if (est.local) {
       s.capitulo = est.local.capitulo; s.percentual = est.local.percentual; s.inicio = est.local.inicio; s.fim = est.local.fim;
-      s.cfi = est.local.cfi; s.cfi_fim = est.local.cfiFim; // o celular mostra este mesmo trecho
+      s.cfi = est.local.cfi; s.cfi_fim = est.local.cfiFim; s.movido_em = est.movidoEm;
     }
   }
   est.dados.status(s).catch(() => { /* tentará de novo no próximo envio */ });

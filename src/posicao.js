@@ -23,6 +23,11 @@ export function cfiNoTopo(rend, leve) {
           else if (doc.caretPositionFromPoint) { const p = doc.caretPositionFromPoint(x, y0 + dy); if (p) { r = doc.createRange(); r.setStart(p.offsetNode, p.offset); } }
           if (r && r.startContainer && r.startContainer.nodeType === 3 && r.startContainer.textContent.trim()) {
             r.collapse(true);
+            // o navegador "puxa" o ponto para o texto mais próximo; só vale se esse texto está mesmo ali
+            const no = r.startContainer, o = Math.min(r.startOffset, Math.max(0, no.length - 1));
+            const um = doc.createRange(); um.setStart(no, o); um.setEnd(no, Math.min(no.length, o + 1));
+            const rr = um.getClientRects()[0] || um.getBoundingClientRect();
+            if (!rr || Math.abs(rr.top - (y0 + dy)) > Math.max(30, rr.height * 1.5)) continue;
             return { cfi: v.contents.cfiFromRange(r), indice: v.section.index };
           }
         }

@@ -3,7 +3,7 @@
 // toques feitos dentro do capítulo (que fica numa área protegida, sem scripts).
 import ePub from 'epubjs';
 import { cssConteudo } from './leitor.js';
-import { TEMAS } from './comum.js';
+import { TEMAS, guardarLocal, lerLocal } from './comum.js';
 import { desenharMarcas, destaqueEm } from './marcas.js';
 import { cfiNoTopo, alinhar } from './posicao.js';
 
@@ -88,12 +88,19 @@ export function criarTrecho(alvo, camada) {
 
   // Avisa a TV sobre o trecho no alto (no máximo ~7 vezes por segundo).
   let avisoT = null, avisoUlt = 0, ultimoAviso = null;
+  let posicao = null;        // trecho que está no alto da tela do celular (a posição real de leitura)
+  let restaurando = false;   // enquanto o leitor se redesenha, as posições intermediárias não valem
   function avisarPosicao() {
     if (!rend) return;
     const mandar = () => {
       avisoT = null; avisoUlt = Date.now();
+      if (restaurando) return;
       const t = cfiNoTopo(rend, true);
-      if (t && t.cfi !== ultimoAviso) { ultimoAviso = t.cfi; emitir('rolou', t.cfi); }
+      if (t && t.cfi !== ultimoAviso) {
+        ultimoAviso = t.cfi; posicao = t.cfi;
+        guardarLocal('leitor-cel-pos-' + livroId, { cfi: t.cfi, em: Date.now() });
+        emitir('rolou', t.cfi);
+      }
     };
     if (avisoT) return;
     const espera = Math.max(0, 140 - (Date.now() - avisoUlt));
@@ -245,12 +252,20 @@ export function criarTrecho(alvo, camada) {
     c.addEventListener('scroll', () => {
       ocioso = false;
       clearTimeout(t);
-      t = setTimeout(() => { ocioso = true; m.q.enqueue(() => checar()); }, 260);
+      t = setTimeout(() => { ocioso = true; m.q.enqueue(() => checar()).then(() => avisarPosicao()); }, 260);
     }, { passive: true });
     c.addEventListener('touchstart', () => { ocioso = false; clearTimeout(t); }, { passive: true });
     c.addEventListener('touchend', () => { clearTimeout(t); t = setTimeout(() => { ocioso = true; m.q.enqueue(() => checar()); }, 400); }, { passive: true });
     m.check = function (a, b) { return ocioso ? checar(a, b) : Promise.resolve(); };
-    m.trim = function () { return ocioso ? aparar() : Promise.resolve(); };
+    // Descartar capítulos distantes usava uma informação antiga de "o que está visível" e às vezes
+    // apagava o capítulo que estava na tela (o texto pulava sozinho). Agora só descarta com a rolagem
+    // parada, depois de conferir de novo o que está visível, e só quando há muitos capítulos carregados.
+    let aparando = false;
+    m.trim = function () {
+      if (!ocioso || aparando || m.views.length < 8) return Promise.resolve();
+      aparando = true;
+      try { m.update(); return aparar(); } finally { aparando = false; }
+    };
   }
 
   const api = {
@@ -271,6 +286,7 @@ export function criarTrecho(alvo, camada) {
         if (contents.document.fonts && contents.document.fonts.ready) contents.document.fonts.ready.then(() => setTimeout(redesenhar, 60));
       });
       rend.on('rendered', () => setTimeout(redesenhar, 60));
+      posicao = cfiInicial || null;
       await rend.display(cfiInicial || undefined);
       if (cfiInicial) { await new Promise(r => setTimeout(r, 150)); alinhar(rend, cfiInicial, false, 4); }
       container().addEventListener('scroll', avisarPosicao, { passive: true });
@@ -278,19 +294,38 @@ export function criarTrecho(alvo, camada) {
       adiarCarregamentoDuranteRolagem();
       // capítulos entram e saem conforme se rola: reposiciona as áreas de toque só nessas horas
       rend.on('rendered', atualizarAlvos);
+      // um capítulo apareceu na tela sem a pessoa rolar: a posição de leitura também mudou
+      rend.on('rendered', () => setTimeout(() => { ultimoAviso = null; avisarPosicao(); }, 250));
+      // trocar de aba/aplicativo muda o tamanho da tela no iPhone e o leitor se redesenha:
+      // depois disso, volta exatamente ao trecho em que a pessoa estava
+      rend.on('resized', () => {
+        if (!posicao) return;
+        const alvoCfi = posicao;
+        restaurando = true;
+        const fim = setTimeout(() => { restaurando = false; ultimoAviso = null; avisarPosicao(); }, 2500); // nunca fica preso
+        setTimeout(async () => {
+          try { await Promise.race([api.irPara(alvoCfi, true), new Promise(r => setTimeout(r, 1800))]); }
+          finally { setTimeout(() => { clearTimeout(fim); restaurando = false; ultimoAviso = null; avisarPosicao(); }, 400); }
+        }, 450);
+      });
       rend.on('removed', atualizarAlvos);
     },
 
     // Leva o celular até um trecho (só quando a pessoa pede).
-    async irPara(cfi) {
+    async irPara(cfi, semAviso) {
       if (!rend || !cfi) return;
+      posicao = cfi;
       if (!alinhar(rend, cfi, false, 4)) {
         try { await rend.display(cfi); } catch (e) { return; }
         await new Promise(r => setTimeout(r, 150));
         alinhar(rend, cfi, false, 4);
       }
-      avisarPosicao();
+      if (!semAviso) avisarPosicao();
     },
+    posicaoSalva(id) { return lerLocal('leitor-cel-pos-' + id); },
+    _estado() { return { restaurando, avisoT: !!avisoT, ultimoAviso, posicao }; },
+    _topo(leve) { return rend ? cfiNoTopo(rend, !!leve) : null; },
+    _views() { const c = container(); const cr = c.getBoundingClientRect(); return rend.manager.views.all().map(v => { if (!v.iframe) return v.section.href + ' (sem iframe)'; const r = v.iframe.getBoundingClientRect(); return v.section.href + ' top=' + Math.round(r.top - cr.top) + ' bottom=' + Math.round(r.bottom - cr.top) + ' doc=' + v.contents.document.documentElement.scrollHeight; }); },
 
     marcar(ligar) { definirModoMarcar(ligar); },
     rolarTela(dir) {
