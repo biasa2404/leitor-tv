@@ -231,7 +231,7 @@ export function passoVelocidade(v, dir) {
 
 // Mantém a tela ligada: pede ao navegador (Wake Lock) e, como reforço, toca um vídeo mínimo em loop,
 // porque TVs e celulares não entram em proteção de tela enquanto há vídeo tocando.
-export function criarAcordado() {
+export function criarAcordado(telaCheia) {
   let lock = null, video = null, ativo = false;
   function criarVideo() {
     if (video) return video;
@@ -239,7 +239,11 @@ export function criarAcordado() {
     video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
     video.muted = true; video.loop = true;
     video.setAttribute('aria-hidden', 'true');
-    video.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0.01;left:0;bottom:0;pointer-events:none;z-index:-1';
+    // na TV, o vídeo ocupa a tela inteira (por trás do texto, quase invisível): o webOS só
+    // suspende a proteção de tela quando há vídeo em tela cheia
+    video.style.cssText = telaCheia
+      ? 'position:fixed;left:0;top:0;width:100vw;height:100vh;object-fit:fill;opacity:0.01;pointer-events:none;z-index:-1'
+      : 'position:fixed;width:2px;height:2px;opacity:0.01;left:0;bottom:0;pointer-events:none;z-index:-1';
     const w = document.createElement('source'); w.src = 'acordado.webm'; w.type = 'video/webm';
     const m = document.createElement('source'); m.src = 'acordado.mp4'; m.type = 'video/mp4';
     video.appendChild(w); video.appendChild(m);

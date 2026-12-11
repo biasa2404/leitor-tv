@@ -16,7 +16,7 @@ const est = {
 };
 const leitor = criarLeitor($('livro'));
 // TV acordada enquanto um livro está aberto (a proteção de tela entra quando ninguém mexe no controle).
-const acordado = criarAcordado();
+const acordado = criarAcordado(true);
 function manterAcordada() { if (est.tela === 't-leitura') acordado.ligar(); }
 document.addEventListener('keydown', manterAcordada, true);
 document.addEventListener('click', manterAcordada, true);
