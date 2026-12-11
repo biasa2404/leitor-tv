@@ -56,7 +56,7 @@ export function criarLeitor(alvo) {
   const animador = criarAnimador(() => rend && rend.manager && rend.manager.container);
   // Rolagem automática: roda na própria TV, sem depender da internet.
   // Move em frações de pixel (transform) para ficar contínua mesmo bem devagar.
-  const auto = { ativo: false, lpm: 10, raf: null, ultimo: 0, pos: 0 };
+  const auto = { ativo: false, lpm: 10, raf: null, ultimo: 0, pos: 0, ajuste: 0 };
   function alturaLinha() { return prefs.tamanho * escala * prefs.entrelinha; }
   function deslocar(frac) {
     const c = rend && rend.manager && rend.manager.container;
@@ -64,6 +64,33 @@ export function criarLeitor(alvo) {
     const v = frac ? 'translate3d(0,' + (-frac).toFixed(2) + 'px,0)' : '';
     Array.prototype.forEach.call(c.children, el => { if (el.style.transform !== v) { el.style.transform = v; el.style.willChange = frac ? 'transform' : ''; } });
   }
+  // Espelho do celular: persegue a posição do celular com movimento contínuo.
+  const espelho = { alvo: null, pos: 0, raf: null, ultimo: 0 };
+  function passoEspelho(t) {
+    const c = rend && rend.manager && rend.manager.container;
+    if (!c || espelho.alvo == null || auto.ativo) { espelho.raf = null; espelho.alvo = null; return; }
+    if (!espelho.ultimo) espelho.ultimo = t;
+    const dt = Math.min(100, t - espelho.ultimo); espelho.ultimo = t;
+    if (Math.abs(c.scrollTop - Math.floor(espelho.pos)) > 2) espelho.pos = c.scrollTop;
+    const falta = espelho.alvo - espelho.pos;
+    espelho.pos += falta * (1 - Math.exp(-dt / 220)); // constante de tempo ~0,2 s
+    const base = Math.floor(espelho.pos);
+    if (c.scrollTop !== base) c.scrollTop = base;
+    deslocar(espelho.pos - base);
+    if (Math.abs(falta) < 0.3) { deslocar(0); espelho.raf = null; espelho.alvo = null; return; }
+    espelho.raf = requestAnimationFrame(passoEspelho);
+  }
+  function espelhar(delta) {
+    animador.parar();
+    const c = rend.manager.container;
+    const atual = espelho.raf ? espelho.pos : c.scrollTop;
+    // pulos grandes (outro capítulo, rolagem muito rápida) vão direto
+    if (Math.abs(delta) > c.clientHeight * 2) { c.scrollTop = Math.round(atual + delta); espelho.pos = c.scrollTop; espelho.alvo = espelho.pos; return; }
+    espelho.pos = atual;
+    espelho.alvo = atual + delta;
+    if (!espelho.raf) { espelho.ultimo = 0; espelho.raf = requestAnimationFrame(passoEspelho); }
+  }
+
   function passoAuto(t) {
     if (!auto.ativo || !rend || modo !== 'rolagem') { auto.raf = null; deslocar(0); return; }
     const c = rend.manager.container;
@@ -71,7 +98,9 @@ export function criarLeitor(alvo) {
     const dt = Math.min(100, t - auto.ultimo); auto.ultimo = t;
     // se alguém rolou (setas, celular), continua a partir dali
     if (Math.abs(c.scrollTop - Math.floor(auto.pos)) > 2) auto.pos = c.scrollTop;
-    auto.pos += alturaLinha() * auto.lpm / 60000 * dt;
+    // ajuste fino para não se afastar do celular (corrige aos poucos, sem pulos)
+    auto.ajuste *= Math.exp(-dt / 1500);
+    auto.pos += (alturaLinha() * auto.lpm / 60000 + auto.ajuste / 1000) * dt;
     const base = Math.floor(auto.pos);
     if (c.scrollTop !== base) {
       c.scrollTop = base;
@@ -195,6 +224,8 @@ export function criarLeitor(alvo) {
   function rolar(direcao) {
     const c = rend && rend.manager && rend.manager.container;
     if (!c) return;
+    // com a rolagem automática ligada, as setas só adiantam/atrasam o texto (sem disputar com ela)
+    if (auto.ativo) { auto.pos = Math.max(0, auto.pos + Math.round(c.clientHeight * 0.4) * direcao); return; }
     animador.rolarPor(Math.round(c.clientHeight * 0.8) * direcao);
   }
 
@@ -276,13 +307,15 @@ export function criarLeitor(alvo) {
     anterior() { ancora = null; if (modo === 'rolagem') { rolar(-1); return Promise.resolve(); } return emFila(() => rend && rend.prev()); },
     modo() { return modo; },
     auto(ativo, lpm) {
-      if (lpm) auto.lpm = Math.max(2, Math.min(60, lpm));
+      if (lpm) auto.lpm = Math.max(2, Math.min(300, lpm));
       if (ativo != null) auto.ativo = !!ativo && modo === 'rolagem';
       if (!auto.ativo) deslocar(0);
+      if (auto.ativo) { animador.parar(); espelho.alvo = null; if (espelho.raf) { cancelAnimationFrame(espelho.raf); espelho.raf = null; } }
       if (auto.ativo && !auto.raf) { auto.ultimo = 0; auto.raf = requestAnimationFrame(passoAuto); }
       return { ativo: auto.ativo, lpm: auto.lpm };
     },
     autoEstado() { return { ativo: auto.ativo, lpm: auto.lpm }; },
+    caracteresPorLinha() { return Math.max(20, dims.texto / (prefs.tamanho * escala * 0.48)); },
     // O celular rolou: leva o mesmo trecho para o alto da TV.
     acompanhar(cfi) {
       if (!rend || !cfi) return;
@@ -290,7 +323,12 @@ export function criarLeitor(alvo) {
       if (modo === 'rolagem') {
         const d = deltaPara(rend, cfi, 0);
         if (d == null) emFila(() => exibirEstavel(cfi));
-        else if (Math.abs(d) > 40) animador.rolarPor(d);
+        else if (auto.ativo) {
+          // rolagem automática espelhada: a TV rola sozinha na mesma velocidade e só corrige a diferença
+          if (Math.abs(d) > rend.manager.container.clientHeight) { rend.manager.container.scrollTop += Math.round(d); auto.pos = rend.manager.container.scrollTop; }
+          else auto.ajuste = Math.max(-80, Math.min(80, d * 0.6));
+        }
+        else if (Math.abs(d) > 1) espelhar(d);
       } else {
         emFila(() => rend.display(cfi));
       }

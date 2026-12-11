@@ -77,7 +77,7 @@ export function normalizarPrefs(p) {
     }
   });
   const v = Number(r.velocidade);
-  r.velocidade = isFinite(v) ? Math.min(60, Math.max(2, Math.round(v))) : PREF_PADRAO.velocidade;
+  r.velocidade = isFinite(v) ? Math.min(300, Math.max(2, Math.round(v))) : PREF_PADRAO.velocidade;
   return r;
 }
 
@@ -222,3 +222,9 @@ export async function gravarCache(id, tamanho, buf) {
   try { db.transaction('arquivos', 'readwrite').objectStore('arquivos').put({ tamanho, buf }, id); } catch (e) { /* cache é opcional */ }
 }
 
+
+// Passo de velocidade: fino no começo, maior em velocidades altas (até 300 linhas/min).
+export function passoVelocidade(v, dir) {
+  const passo = v < 20 || (dir < 0 && v <= 20) ? 1 : (v < 60 || (dir < 0 && v <= 60) ? 5 : 10);
+  return Math.min(300, Math.max(2, v + dir * passo));
+}

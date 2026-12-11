@@ -1,7 +1,7 @@
 // Aplicação do iPhone: conta, livros, controle da TV e aparência.
 import {
   AJUSTES, normalizarPrefs, mudarAjuste, valorAjuste, configurado, supa, funcaoPareamento,
-  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache
+  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade
 } from './comum.js';
 import { extrairDados, CORES_DESTAQUE } from './leitor.js';
 import { criarTrecho } from './trecho.js';
@@ -130,8 +130,9 @@ async function enviar(tipo, dados, msgId) {
     return false;
   }
 }
-$('c-prox').addEventListener('click', () => enviar('proxima'));
-$('c-ant').addEventListener('click', () => enviar('anterior'));
+// Com o livro aberto aqui, os botões rolam o texto do celular (a TV espelha); sem ele, mandam o comando para a TV.
+$('c-prox').addEventListener('click', () => { if (!trecho.rolarTela(1)) enviar('proxima'); });
+$('c-ant').addEventListener('click', () => { if (!trecho.rolarTela(-1)) enviar('anterior'); });
 $('c-bib').addEventListener('click', () => enviar('biblioteca'));
 
 // ---------------- Render: TV ----------------
@@ -346,7 +347,7 @@ function renderIndice() {
 }
 
 // ---------------- Trecho da TV, destaques e anotações ----------------
-const trecho = criarTrecho($('trecho'));
+const trecho = criarTrecho($('trecho'), $('trecho-camada'));
 let trechoCfi = null, abrindoTrecho = null;
 est.destaques = [];
 
@@ -373,7 +374,8 @@ async function sincronizarTrecho(s) {
     $('trecho-vazio').textContent = 'Carregando o trecho…';
     try {
       const buf = MODO_TESTE ? window.__teste.buffers[l.id] : await arquivoDoLivro(l);
-      await trecho.abrir(l.id, buf.slice(0), est.prefs);
+      // abre onde a TV está; depois disso, quem conduz é o celular
+      await trecho.abrir(l.id, buf.slice(0), est.prefs, s.cfi || null);
       await carregarDestaques(l.id);
       $('trecho-vazio').hidden = true;
       trechoCfi = null;
@@ -384,47 +386,58 @@ async function sincronizarTrecho(s) {
     }
     abrindoTrecho = null;
   }
-  if (s.cfi && s.cfi !== trechoCfi) { trechoCfi = s.cfi; trecho.seguir(s.cfi, s.cfi_fim); }
+  if (s.cfi) trechoCfi = s.cfi; // só guarda: o celular não se ajusta sozinho
 }
 
 // Marcar com dois toques: primeira e última palavra (funciona mesmo quando a seleção do iPhone não aparece).
-const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Também dá para tocar e segurar.',
+const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Para editar uma marcação, toque em “Marcar trecho” e nela.',
   'Toque na primeira palavra do trecho.', 'Agora toque na última palavra.'];
 $('marcar').addEventListener('click', () => {
   const ligar = $('marcar').getAttribute('aria-pressed') !== 'true';
-  if (ligar) { fecharSelecao(); trecho.pausar(true); }
+  if (ligar) { fecharSelecao(); pararAuto(); }
   trecho.marcar(ligar);
 });
 trecho.on('marcarPasso', n => {
   $('marcar').setAttribute('aria-pressed', String(n > 0));
   $('marcar').textContent = n > 0 ? 'Cancelar' : '✎ Marcar trecho';
   $('trecho-dica').textContent = DICAS[n];
-  if (n === 0 && !selecaoAtual && !pausaManual) trecho.pausar(false);
 });
 
-// Rolagem automática na TV (o celular só liga, pausa e muda a velocidade).
-let autoTv = { ativo: false, lpm: 0 };
+// Rolagem automática: roda aqui no celular, contínua; a TV espelha.
+// A velocidade é em linhas por minuto da TV; convertida para esta tela pela quantidade de letras por linha.
+let cplTv = 60;
+function pxsCelular() {
+  const lpm = est.prefs.velocidade;
+  const linhasCel = lpm * cplTv / trecho.caracteresPorLinha();
+  return linhasCel * trecho.alturaLinha() / 60;
+}
 function mostrarAutoCel() {
-  $('auto').setAttribute('aria-pressed', String(autoTv.ativo));
-  $('auto').textContent = autoTv.ativo ? '❚❚ Pausar rolagem' : '▶ Rolagem automática';
-  $('auto-vel').textContent = (autoTv.lpm || est.prefs.velocidade) + ' linhas/min';
+  const ativo = trecho.autoAtivo();
+  $('auto').setAttribute('aria-pressed', String(ativo));
+  $('auto').textContent = ativo ? '❚❚ Pausar rolagem' : '▶ Rolagem automática';
+  $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
 }
-function comandoAuto(auto) {
-  if (!aoVivo.canal) { msg('c-msg', 'Conecte e abra um livro na TV para usar a rolagem automática.', true); return; }
-  aoVivo.canal.send({ type: 'broadcast', event: 'rolar', payload: { livro_id: trecho.livroAtual(), auto } });
+function pararAuto() { if (trecho.autoAtivo()) { trecho.auto(false); mostrarAutoCel(); avisarAutoTv(); } }
+function avisarAutoTv() {
+  if (aoVivo.canal) aoVivo.canal.send({ type: 'broadcast', event: 'rolar', payload: { livro_id: trecho.livroAtual(), cfi: rolarCfi, auto: { ativo: trecho.autoAtivo(), lpm: est.prefs.velocidade } } });
 }
-$('auto').addEventListener('click', () => { autoTv.ativo = !autoTv.ativo; mostrarAutoCel(); comandoAuto({ ativo: autoTv.ativo }); });
-$('auto-menos').addEventListener('click', () => { autoTv.lpm = Math.max(2, (autoTv.lpm || est.prefs.velocidade) - 1); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
-$('auto-mais').addEventListener('click', () => { autoTv.lpm = Math.min(60, (autoTv.lpm || est.prefs.velocidade) + 1); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
-
-let pausaManual = false;
-$('trecho-seguir').addEventListener('click', () => {
-  const pausar = !trecho.pausado();
-  pausaManual = pausar;
-  trecho.pausar(pausar);
-  $('trecho-seguir').setAttribute('aria-pressed', String(!pausar));
-  $('trecho-seguir').textContent = pausar ? 'Voltar ao trecho da TV' : 'Seguindo a TV';
+$('auto').addEventListener('click', () => {
+  if (!trecho.livroAtual()) { msg('c-msg', 'Abra um livro na TV para usar a rolagem automática.', true); return; }
+  trecho.auto(!trecho.autoAtivo(), pxsCelular());
+  mostrarAutoCel();
+  avisarAutoTv();
 });
+function mudarVel(dir) {
+  definirPrefs(Object.assign({}, est.prefs, { velocidade: passoVelocidade(est.prefs.velocidade, dir) }));
+  trecho.auto(null, pxsCelular());
+  mostrarAutoCel();
+  avisarAutoTv();
+}
+$('auto-menos').addEventListener('click', () => mudarVel(-1));
+$('auto-mais').addEventListener('click', () => mudarVel(1));
+trecho.on('autoFim', () => { mostrarAutoCel(); avisarAutoTv(); msg('c-msg', 'Fim do livro.'); });
+
+$('trecho-seguir').addEventListener('click', () => { if (trechoCfi) trecho.irPara(trechoCfi); });
 
 const CAMPOS_DESTAQUE = 'id,livro_id,cfi,texto,nota,cor,estilo,nota_estilo,capitulo,revisar,proxima_revisao,intervalo_dias,revisoes,criado_em';
 const dadosDestaques = {
@@ -481,7 +494,7 @@ trecho.on('selecao', sel => {
   $('sel-texto').textContent = '“' + sel.texto + '”';
   $('barra-selecao').hidden = false;
 });
-function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); if ($('marcar').getAttribute('aria-pressed') !== 'true') if (!pausaManual) trecho.pausar(false); }
+function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); }
 $('sel-cancelar').addEventListener('click', fecharSelecao);
 document.querySelectorAll('#barra-selecao .cor').forEach(b => b.addEventListener('click', () => {
   if (selecaoAtual) salvarNovo({ cor: b.getAttribute('data-cor'), estilo: estiloAtual });
@@ -679,6 +692,7 @@ function renderAparencia() {
       el('div', { classe: 'passos' }, [menos, el('span', { classe: 'val', texto: valorAjuste(est.prefs, def) }), mais])
     ]));
   });
+  if ($('auto-vel')) $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
   const rolagem = est.prefs.modo !== 'paginas';
   $('c-ant').innerHTML = rolagem ? '<span aria-hidden="true">▲</span> Subir' : '<span aria-hidden="true">‹</span> Anterior';
   $('c-prox').innerHTML = rolagem ? 'Descer <span aria-hidden="true">▼</span>' : 'Próxima <span aria-hidden="true">›</span>';
@@ -710,10 +724,9 @@ function ligarAoVivo() {
     .subscribe();
 }
 function receberPosicao(p) {
-  if (p.auto) { autoTv = { ativo: !!p.auto.ativo, lpm: p.auto.lpm }; mostrarAutoCel(); }
+  if (p.cpl) cplTv = p.cpl;
   if (p.livro_id && p.livro_id === trecho.livroAtual() && p.cfi) {
-    trechoCfi = p.cfi;
-    trecho.seguir(p.cfi, p.cfi_fim);
+    trechoCfi = p.cfi; // guarda para o botão “Ir ao trecho da TV”; o celular não se move sozinho
     $('st-detalhe').textContent = [p.capitulo, p.percentual != null ? pct(p.percentual) : ''].filter(Boolean).join(' · ');
   }
 }

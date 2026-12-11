@@ -123,3 +123,4 @@ textarea{font:inherit;font-size:17px;width:100%;margin-top:12px;padding:10px 12p
 .rev-botoes .btn{flex-direction:column;gap:2px;font-size:15px;padding:8px 6px}
 .rev-botoes small{font-weight:400;font-size:12px;opacity:.8}
 .selo{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--acento);color:var(--acento-texto);font-size:11px;margin-left:4px;padding:0 4px;vertical-align:1px}
+.trecho-camada{position:absolute;inset:0;z-index:2;pointer-events:none;touch-action:none}

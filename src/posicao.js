@@ -28,6 +28,14 @@ export function cfiNoTopo(rend) {
   return null;
 }
 
+// Só o capítulo certo pode resolver um CFI (senão o caminho pode "existir" por acaso em outro capítulo).
+function baseDe(cfi) { const m = /^epubcfi\(([^!]*)!/.exec(cfi || ''); return m ? m[1].replace(/\[[^\]]*\]/g, '') : null; }
+function doCapitulo(v, cfi) {
+  const b = baseDe(cfi);
+  if (!b || !v.section || !v.section.cfiBase) return true;
+  return v.section.cfiBase.replace(/\[[^\]]*\]/g, '') === b;
+}
+
 // Rola o contêiner para que o trecho fique no alto. Devolve false se o capítulo ainda não está carregado.
 export function alinhar(rend, cfi, suave, folga, limiar) {
   try {
@@ -36,7 +44,7 @@ export function alinhar(rend, cfi, suave, folga, limiar) {
     const views = rend.manager.views.all();
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
-      if (!v.contents) continue;
+      if (!v.contents || !doCapitulo(v, cfi)) continue;
       let r = null;
       try { r = v.contents.range(cfi); } catch (e) { r = null; }
       if (!r) continue;
@@ -60,7 +68,7 @@ export function deltaPara(rend, cfi, folga) {
     const views = rend.manager.views.all();
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
-      if (!v.contents) continue;
+      if (!v.contents || !doCapitulo(v, cfi)) continue;
       let r = null;
       try { r = v.contents.range(cfi); } catch (e) { r = null; }
       if (!r) continue;

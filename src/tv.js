@@ -2,7 +2,7 @@
 import qrcode from 'qrcode-generator';
 import {
   CONFIG, AJUSTES, PREF_PADRAO, TEMAS, FONTES, normalizarPrefs, mudarAjuste, valorAjuste,
-  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache
+  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade
 } from './comum.js';
 import { criarLeitor, extrairDados } from './leitor.js';
 
@@ -372,7 +372,7 @@ function alternarAuto(ligar) {
   enviarPosicaoAoVivo(true);
 }
 function mudarVelocidade(d) {
-  definirPrefs(Object.assign({}, est.prefs, { velocidade: est.prefs.velocidade + d }), true);
+  definirPrefs(Object.assign({}, est.prefs, { velocidade: passoVelocidade(est.prefs.velocidade, d) }), true);
   leitor.auto(null, est.prefs.velocidade);
   mostrarAuto();
   aviso('Velocidade: ' + est.prefs.velocidade + ' linhas por minuto');
@@ -545,7 +545,7 @@ function enviarPosicaoAoVivo(forcar) {
   if (!forcar && Date.now() < (est.seguindoCelularAte || 0)) return; // quem conduz agora é o celular: não devolve a posição
   const mandar = () => {
     aoVivoUlt = Date.now();
-    enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual, auto: leitor.autoEstado() });
+    enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual, auto: leitor.autoEstado(), cpl: Math.round(leitor.caracteresPorLinha()) });
   };
   clearTimeout(aoVivoT);
   const intervalo = leitor.autoEstado().ativo ? 120 : 250;
@@ -850,13 +850,12 @@ function ligarAoVivo() {
   enviarAoVivo = est.dados.aoVivo(p => {
     if (!est.livro || p.livro_id !== est.livro.id || est.tela !== 't-leitura' || est.menu || est.ajuste) return;
     if (p.auto) {
-      // comando do celular para a rolagem automática
-      if (p.auto.lpm) { definirPrefs(Object.assign({}, est.prefs, { velocidade: p.auto.lpm }), true); leitor.auto(null, est.prefs.velocidade); }
-      if (p.auto.ativo != null) alternarAuto(p.auto.ativo);
-      else { mostrarAuto(); enviarPosicaoAoVivo(true); }
+      // o celular ligou/pausou a rolagem automática: a TV rola junto, na mesma velocidade
+      if (p.auto.lpm) est.prefs = Object.assign({}, est.prefs, { velocidade: p.auto.lpm });
+      if (leitor.modo() === 'rolagem') { leitor.auto(p.auto.ativo != null ? p.auto.ativo : null, est.prefs.velocidade); mostrarAuto(); }
+      if (p.cfi) leitor.acompanhar(p.cfi);
       return;
     }
-    if (leitor.autoEstado().ativo) { leitor.auto(false); mostrarAuto(); }
     est.seguindoCelularAte = Date.now() + 2500;
     leitor.acompanhar(p.cfi);
   });
