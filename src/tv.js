@@ -2,7 +2,7 @@
 import qrcode from 'qrcode-generator';
 import {
   CONFIG, AJUSTES, PREF_PADRAO, TEMAS, FONTES, normalizarPrefs, mudarAjuste, valorAjuste,
-  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade
+  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade, criarAcordado
 } from './comum.js';
 import { criarLeitor, extrairDados } from './leitor.js';
 
@@ -15,6 +15,11 @@ const est = {
   local: null, menu: false, ajuste: false, ajusteInicial: false, dados: null, pausaDesde: 0
 };
 const leitor = criarLeitor($('livro'));
+// TV acordada enquanto um livro está aberto (a proteção de tela entra quando ninguém mexe no controle).
+const acordado = criarAcordado();
+function manterAcordada() { if (est.tela === 't-leitura') acordado.ligar(); }
+document.addEventListener('keydown', manterAcordada, true);
+document.addEventListener('click', manterAcordada, true);
 
 // ---------------- Telas ----------------
 function mostrarTela(id) {
@@ -470,6 +475,7 @@ async function carregarBiblioteca(silencioso) {
 }
 
 function irBiblioteca() {
+  acordado.desligar();
   if (leitor.aberto()) { salvarPosicaoAgora(); leitor.fechar(); }
   est.livro = null;
   fecharMenu(true);
@@ -513,6 +519,7 @@ async function abrirLivro(id, cfiDestino) {
       cfi: cfiDestino || (estado && estado.cfi), locais, destaques, prefs: est.prefs, dims: dimensoes(), escala: escala()
     });
     $('abrindo').hidden = true;
+    acordado.ligar();
     focarPrimeiro();
   } catch (e) {
     console.error(e);

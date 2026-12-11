@@ -69,19 +69,56 @@ function caminhoSublinhado(l, rnd, esp) {
   return d;
 }
 
+// Contorno feito à mão que segue exatamente o trecho marcado.
 function caminhoCirculo(ls, rnd) {
-  const x0 = Math.min.apply(null, ls.map(l => l.x)), x1 = Math.max.apply(null, ls.map(l => l.x + l.w));
-  const y0 = Math.min.apply(null, ls.map(l => l.y)), y1 = Math.max.apply(null, ls.map(l => l.y + l.h));
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  const rx = (x1 - x0) / 2 + 8 + rnd() * 4, ry = (y1 - y0) / 2 + 5 + rnd() * 3;
-  const inicio = rnd() * Math.PI * 2, voltas = 1.12 + rnd() * 0.12, passos = 40;
-  let d = '';
-  for (let i = 0; i <= passos; i++) {
-    const t = inicio + (i / passos) * voltas * Math.PI * 2;
-    const k = 1 + (i / passos) * 0.06 + (rnd() - 0.5) * 0.03; // a volta termina um pouco por fora, como à mão
-    const x = cx + Math.cos(t) * rx * k, y = cy + Math.sin(t) * ry * k;
-    d += (i ? ' L' : 'M') + n(x) + ' ' + n(y);
+  const ord = ls.slice().sort((p, q) => p.y - q.y);
+  if (ord.length === 1) {
+    // uma linha: laço justo em volta das palavras
+    const l = ord[0];
+    // o centro visual das letras fica um pouco abaixo do meio da caixa da linha
+    const cx = l.x + l.w / 2, cy = l.y + l.h * 0.55;
+    const rx = l.w / 2 + Math.max(5, l.h * 0.22) + rnd() * 2, ry = l.h * 0.58 + rnd() * 2;
+    const inicio = Math.PI * (0.85 + rnd() * 0.3), voltas = 1.08 + rnd() * 0.08, passos = 36;
+    let d = '';
+    for (let i = 0; i <= passos; i++) {
+      const t = inicio + (i / passos) * voltas * Math.PI * 2;
+      const k = 1 + (i / passos) * 0.05 + (rnd() - 0.5) * 0.02;
+      // forma de "pílula" (mais reta nas laterais longas), como quem circula uma palavra
+      const c = Math.cos(t), s = Math.sin(t);
+      const x = cx + Math.sign(c) * Math.pow(Math.abs(c), 0.55) * rx * k;
+      const y = cy + Math.sign(s) * Math.pow(Math.abs(s), 0.7) * ry * k;
+      d += (i ? ' L' : 'M') + n(x) + ' ' + n(y);
+    }
+    return d;
   }
+  // várias linhas: contorno do trecho (começa onde o trecho começa e termina onde ele termina)
+  const p = 6;
+  const pv = Math.round(ord[0].h * 0.14); // folga vertical acima da primeira e abaixo da última linha
+  const pts = [];
+  const pri = ord[0], ult = ord[ord.length - 1];
+  // as linhas se dividem pelo meio do espaço entre elas
+  const corte = i => (ord[i].y + ord[i].h + ord[i + 1].y) / 2 + ord[i].h * 0.06;
+  pts.push([pri.x - p, pri.y - pv]);
+  ord.forEach((l, i) => {
+    pts.push([l.x + l.w + p, i === 0 ? l.y - pv : corte(i - 1)]);
+    pts.push([l.x + l.w + p, i < ord.length - 1 ? corte(i) : l.y + l.h + pv]);
+  });
+  for (let i = ord.length - 1; i >= 0; i--) {
+    const l = ord[i];
+    pts.push([l.x - p, i === ord.length - 1 ? l.y + l.h + pv : corte(i)]);
+    pts.push([l.x - p, i > 0 ? corte(i - 1) : l.y - pv]);
+  }
+  // tremidinha de mão e cantos arredondados (curvas pelos pontos médios), fechando com sobra
+  const j = pts.map(q => [q[0] + (rnd() - 0.5) * 2.5, q[1] + (rnd() - 0.5) * 2.5]);
+  const meio = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2];
+  let m0 = meio(j[j.length - 1], j[0]);
+  let d = 'M' + n(m0[0]) + ' ' + n(m0[1]);
+  for (let i = 0; i < j.length; i++) {
+    const c = j[i], m = meio(c, j[(i + 1) % j.length]);
+    d += ' Q' + n(c[0]) + ' ' + n(c[1]) + ' ' + n(m[0]) + ' ' + n(m[1]);
+  }
+  const m1 = meio(j[0], j[1]);
+  d += ' Q' + n(j[0][0] + 2) + ' ' + n(j[0][1] - 1) + ' ' + n(m1[0] + 6) + ' ' + n(m1[1] - 2);
   return d;
 }
 

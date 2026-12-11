@@ -1,7 +1,7 @@
 // Aplicação do iPhone: conta, livros, controle da TV e aparência.
 import {
   AJUSTES, normalizarPrefs, mudarAjuste, valorAjuste, configurado, supa, funcaoPareamento,
-  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade
+  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade, criarAcordado
 } from './comum.js';
 import { extrairDados, CORES_DESTAQUE } from './leitor.js';
 import { criarTrecho } from './trecho.js';
@@ -390,7 +390,7 @@ async function sincronizarTrecho(s) {
 }
 
 // Marcar com dois toques: primeira e última palavra (funciona mesmo quando a seleção do iPhone não aparece).
-const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Para editar uma marcação, toque em “Marcar trecho” e nela.',
+const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Para editar ou excluir, toque na marcação.',
   'Toque na primeira palavra do trecho.', 'Agora toque na última palavra.'];
 $('marcar').addEventListener('click', () => {
   const ligar = $('marcar').getAttribute('aria-pressed') !== 'true';
@@ -411,8 +411,11 @@ function pxsCelular() {
   const linhasCel = lpm * cplTv / trecho.caracteresPorLinha();
   return linhasCel * trecho.alturaLinha() / 60;
 }
+const acordado = criarAcordado();
 function mostrarAutoCel() {
   const ativo = trecho.autoAtivo();
+  // com a rolagem automática, a tela do iPhone não pode apagar
+  if (ativo) acordado.ligar(); else acordado.desligar();
   $('auto').setAttribute('aria-pressed', String(ativo));
   $('auto').textContent = ativo ? '❚❚ Pausar rolagem' : '▶ Rolagem automática';
   $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
@@ -650,9 +653,20 @@ function renderDestaques() {
     q.style.setProperty('--c', CORES_DESTAQUE[d.cor] || CORES_DESTAQUE.amarelo);
     const ver = el('button', { classe: 'btn mini', type: 'button', texto: 'Ver na TV' });
     ver.addEventListener('click', () => enviar('ir', { href: d.cfi }, 'i-msg'));
-    const editar = el('button', { classe: 'btn mini', type: 'button', texto: d.nota ? 'Editar nota' : 'Anotar' });
+    const editar = el('button', { classe: 'btn mini', type: 'button', texto: 'Editar' });
     editar.addEventListener('click', () => abrirNota(d, false));
-    lista.appendChild(el('li', null, [q, d.nota ? el('p', { classe: 'n', texto: d.nota }) : null, el('div', { classe: 'acoes' }, [ver, editar])]));
+    const excluir = el('button', { classe: 'btn mini', type: 'button', texto: 'Excluir' });
+    excluir.addEventListener('click', async () => {
+      if (!(await confirmar('Excluir esta marcação' + (d.nota ? ' e a anotação' : '') + '?', 'Excluir'))) return;
+      try {
+        await dadosDestaques.remover(d.id);
+        est.destaques = est.destaques.filter(x => x.id !== d.id);
+        trecho.definirDestaques(est.destaques); renderDestaques(); atualizarSeloRevisao();
+      } catch (e) { msg('i-msg', 'Não foi possível excluir. ' + traduzirErro(e), true); }
+    });
+    const estiloNome = { marca: 'Marca-texto', sublinhado: 'Sublinhado', circulo: 'Círculo' }[d.estilo || 'marca'];
+    lista.appendChild(el('li', null, [q, el('p', { classe: 'tipo', texto: estiloNome + (d.nota ? ' · ' + (d.nota_estilo === 'postit' ? 'post-it' : 'caneta') : '') }),
+      d.nota ? el('p', { classe: 'n', texto: d.nota }) : null, el('div', { classe: 'acoes' }, [ver, editar, excluir])]));
   });
 }
 

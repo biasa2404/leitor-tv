@@ -228,3 +228,46 @@ export function passoVelocidade(v, dir) {
   const passo = v < 20 || (dir < 0 && v <= 20) ? 1 : (v < 60 || (dir < 0 && v <= 60) ? 5 : 10);
   return Math.min(300, Math.max(2, v + dir * passo));
 }
+
+// Mantém a tela ligada: pede ao navegador (Wake Lock) e, como reforço, toca um vídeo mínimo em loop,
+// porque TVs e celulares não entram em proteção de tela enquanto há vídeo tocando.
+export function criarAcordado() {
+  let lock = null, video = null, ativo = false;
+  function criarVideo() {
+    if (video) return video;
+    video = document.createElement('video');
+    video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
+    video.muted = true; video.loop = true;
+    video.setAttribute('aria-hidden', 'true');
+    video.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0.01;left:0;bottom:0;pointer-events:none;z-index:-1';
+    const w = document.createElement('source'); w.src = 'acordado.webm'; w.type = 'video/webm';
+    const m = document.createElement('source'); m.src = 'acordado.mp4'; m.type = 'video/mp4';
+    video.appendChild(w); video.appendChild(m);
+    document.body.appendChild(video);
+    return video;
+  }
+  async function pedirLock() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request && !lock) {
+        lock = await navigator.wakeLock.request('screen');
+        lock.addEventListener('release', () => { lock = null; });
+      }
+    } catch (e) { lock = null; }
+  }
+  document.addEventListener('visibilitychange', () => { if (ativo && document.visibilityState === 'visible') { pedirLock(); if (video) video.play().catch(() => {}); } });
+  return {
+    // chame a partir de um toque/tecla (navegadores só deixam tocar vídeo depois de uma ação da pessoa)
+    ligar() {
+      ativo = true;
+      pedirLock();
+      const v = criarVideo();
+      const p = v.play(); if (p && p.catch) p.catch(() => {});
+    },
+    desligar() {
+      ativo = false;
+      if (lock) { try { lock.release(); } catch (e) { /* ignora */ } lock = null; }
+      if (video) video.pause();
+    },
+    ativo: () => ativo
+  };
+}

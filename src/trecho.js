@@ -38,6 +38,32 @@ export function criarTrecho(alvo, camada) {
     rend.getContents().forEach(c => {
       try { areas.set(c.document, desenharMarcas(c, destaques, { tema: prefs.tema, fonteBase: 18, celular: true })); } catch (e) { console.error(e); }
     });
+    atualizarAlvos();
+  }
+
+  // Áreas tocáveis por cima de cada marcação: tocar nela abre a edição (o toque dentro do texto não chega no iPhone).
+  let alvosRaf = null;
+  function atualizarAlvos() {
+    if (alvosRaf) return;
+    alvosRaf = requestAnimationFrame(() => {
+      alvosRaf = null;
+      Array.prototype.slice.call(camada.querySelectorAll('.alvo-marca')).forEach(e => e.remove());
+      if (!rend) return;
+      const base = camada.getBoundingClientRect();
+      rend.manager.views.all().forEach(v => {
+        if (!v.iframe || !v.contents) return;
+        const ir = v.iframe.getBoundingClientRect();
+        (areas.get(v.contents.document) || []).forEach(a => a.linhas.forEach(l => {
+          const top = ir.top + l.y - base.top, left = ir.left + l.x - base.left;
+          if (top + l.h < 0 || top > base.height) return;
+          const d = document.createElement('div');
+          d.className = 'alvo-marca';
+          d.setAttribute('data-id', a.id);
+          d.style.cssText = 'position:absolute;pointer-events:auto;left:' + Math.round(left - 2) + 'px;top:' + Math.round(top - 2) + 'px;width:' + Math.round(l.w + 4) + 'px;height:' + Math.round(l.h + 4) + 'px';
+          camada.appendChild(d);
+        }));
+      });
+    });
   }
 
   // Avisa a TV sobre o trecho no alto (no máximo ~7 vezes por segundo).
@@ -129,12 +155,22 @@ export function criarTrecho(alvo, camada) {
     if (ini.moveu && c) { c.scrollTop += (ini.y - t.clientY); ini.y = t.clientY; }
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
+  function tocouAlvo(el) {
+    const a = el && el.closest && el.closest('.alvo-marca');
+    if (a && !modoMarcar) { emitir('toque', { id: a.getAttribute('data-id') }); return true; }
+    return false;
+  }
+  let ultimoToque = 0;
   camada.addEventListener('touchend', e => {
     const t = e.changedTouches[0];
-    if (ini && t && !ini.moveu && Date.now() - ini.tempo < 700) { if (e.cancelable) e.preventDefault(); tocou(t.clientX, t.clientY); }
+    if (ini && t && !ini.moveu && Date.now() - ini.tempo < 700) {
+      if (e.cancelable) e.preventDefault();
+      ultimoToque = Date.now();
+      if (!tocouAlvo(e.target)) tocou(t.clientX, t.clientY);
+    }
     ini = null;
   }, { passive: false });
-  camada.addEventListener('click', e => tocou(e.clientX, e.clientY)); // computador (mouse)
+  camada.addEventListener('click', e => { if (Date.now() - ultimoToque < 600) return; if (!tocouAlvo(e.target)) tocou(e.clientX, e.clientY); }); // computador (mouse)
 
   // Seleção nativa (tocar e segurar), conferida de fora do capítulo.
   function verificarSelecao() {
@@ -197,6 +233,7 @@ export function criarTrecho(alvo, camada) {
       await rend.display(cfiInicial || undefined);
       if (cfiInicial) { await new Promise(r => setTimeout(r, 150)); alinhar(rend, cfiInicial, false, 4); }
       container().addEventListener('scroll', avisarPosicao, { passive: true });
+      container().addEventListener('scroll', atualizarAlvos, { passive: true });
     },
 
     // Leva o celular até um trecho (só quando a pessoa pede).
