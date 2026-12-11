@@ -15,6 +15,7 @@ const est = { sessao: null, tvs: [], alvo: lerLocal('leitor-alvo'), livros: [], 
 
 function mostrarPagina(id) {
   ['p-carregando', 'p-entrar', 'p-app'].forEach(p => { $(p).hidden = p !== id; });
+  try { fixarAlturaTrecho(true); } catch (e) { /* ainda iniciando */ }
 }
 function msg(id, texto, erro) {
   const m = $(id); m.textContent = texto || ''; m.classList.toggle('erro', !!erro);
@@ -42,6 +43,7 @@ function abrirAba(id) {
   if (id === 'a-indice') renderIndice();
   if (id === 'a-revisar') carregarRevisao();
   window.scrollTo(0, 0);
+  try { fixarAlturaTrecho(true); } catch (e) { /* ainda iniciando */ }
 }
 $('tv-pilula').addEventListener('click', () => abrirAba('a-tv'));
 
@@ -353,12 +355,21 @@ function renderIndice() {
 // Altura da área do livro fixa em pixels; só muda se a largura mudar (girar o celular).
 // Assim a barra do Safari aparecendo e sumindo não faz o leitor se redesenhar e perder o lugar.
 let larguraFixada = 0;
+// Na aba Controle a página fica parada e a seção ocupa exatamente a tela (o texto encolhe ou cresce).
+let alturaFixada = 0;
 function fixarAlturaTrecho(forcar) {
-  const w = window.innerWidth;
-  if (!forcar && w === larguraFixada) return;
-  larguraFixada = w;
-  const h = Math.max(280, Math.round(window.innerHeight - 500));
-  document.querySelector('.trecho-moldura').style.height = h + 'px';
+  const w = window.innerWidth, h = window.innerHeight;
+  const controle = !$('a-controle').hidden && !$('p-app').hidden;
+  document.documentElement.classList.toggle('fixa', controle);
+  if (!controle) return;
+  // ignora a barra do Safari e o teclado (mudanças só de altura), exceto quando pedido
+  if (!forcar && w === larguraFixada && Math.abs(h - alturaFixada) < 160) return;
+  larguraFixada = w; alturaFixada = h;
+  const sec = $('a-controle');
+  const abas = document.querySelector('.abas');
+  const topo = sec.getBoundingClientRect().top;
+  const base = abas ? abas.getBoundingClientRect().top : h;
+  sec.style.height = Math.max(320, Math.floor(base - topo - 10)) + 'px';
 }
 fixarAlturaTrecho(true);
 window.addEventListener('resize', () => fixarAlturaTrecho(false));
@@ -410,7 +421,7 @@ async function sincronizarTrecho(s) {
 }
 
 // Marcar com dois toques: primeira e última palavra (funciona mesmo quando a seleção do iPhone não aparece).
-const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Para editar ou excluir, toque na marcação.',
+const DICAS = ['',
   'Toque na primeira palavra do trecho.', 'Agora toque na última palavra.'];
 $('marcar').addEventListener('click', () => {
   const ligar = $('marcar').getAttribute('aria-pressed') !== 'true';
@@ -419,8 +430,9 @@ $('marcar').addEventListener('click', () => {
 });
 trecho.on('marcarPasso', n => {
   $('marcar').setAttribute('aria-pressed', String(n > 0));
-  $('marcar').textContent = n > 0 ? 'Cancelar' : '✎ Marcar trecho';
+  $('marcar').textContent = n > 0 ? 'Cancelar' : '✎ Marcar';
   $('trecho-dica').textContent = DICAS[n];
+  $('trecho-dica').hidden = !(n > 0);
 });
 
 // Rolagem automática: roda aqui no celular, contínua; a TV espelha.
@@ -437,8 +449,8 @@ function mostrarAutoCel() {
   // com a rolagem automática, a tela do iPhone não pode apagar
   if (ativo) acordado.ligar(); else acordado.desligar();
   $('auto').setAttribute('aria-pressed', String(ativo));
-  $('auto').textContent = ativo ? '❚❚ Pausar rolagem' : '▶ Rolagem automática';
-  $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
+  $('auto').textContent = ativo ? '❚❚ Pausar' : '▶ Automática';
+  $('auto-vel').textContent = est.prefs.velocidade + ' lin/min';
 }
 function pararAuto() { if (trecho.autoAtivo()) { trecho.auto(false); mostrarAutoCel(); avisarAutoTv(); } }
 function avisarAutoTv() {
@@ -563,43 +575,54 @@ function abrirPdf(l) {
   marcarBotoes('#pdf-papel .estilo', 'data-papel', pdfPapel);
   mostrarPdfTam();
   msg('pdf-msg', '');
+  limparPdf();
   $('pdf-gerar').disabled = false; $('pdf-gerar').textContent = 'Gerar PDF';
   $('pdf').hidden = false;
 }
 document.querySelectorAll('#pdf-papel .estilo').forEach(b => b.addEventListener('click', () => {
   pdfPapel = b.getAttribute('data-papel'); guardarLocal('leitor-papel', pdfPapel); marcarBotoes('#pdf-papel .estilo', 'data-papel', pdfPapel);
 }));
-$('pdf-cancelar').addEventListener('click', () => { if (!gerandoPdf) $('pdf').hidden = true; });
+let pdfPronto = null; // função que libera a memória quando o PDF preparado não é mais necessário
+function limparPdf() {
+  if (pdfPronto) { try { pdfPronto(); } catch (e) { /* ignora */ } }
+  pdfPronto = null; $('impressao').innerHTML = '';
+  if (est.tituloAntes) { document.title = est.tituloAntes; est.tituloAntes = null; }
+}
+function imprimirPdf() {
+  // chamado direto do toque: o Safari do iPhone só abre a impressão a partir de um toque
+  try { window.print(); } catch (e) { msg('pdf-msg', 'Não foi possível abrir a impressão. ' + traduzirErro(e), true); }
+}
+$('pdf-cancelar').addEventListener('click', () => { if (gerandoPdf) return; $('pdf').hidden = true; limparPdf(); });
 $('pdf-gerar').addEventListener('click', async () => {
   if (gerandoPdf || !pdfLivro) return;
+  if (pdfPronto) { imprimirPdf(); return; }
   gerandoPdf = true; msg('pdf-msg', '');
   const botao = $('pdf-gerar'); botao.disabled = true; botao.textContent = 'Preparando…';
-  let liberar = null;
   try {
     const buf = MODO_TESTE ? window.__teste.buffers[pdfLivro.id] : await arquivoDoLivro(pdfLivro);
     const marcas = $('pdf-marcas').checked;
     const destaques = marcas ? await dadosDestaques.listar(pdfLivro.id) : [];
     const p = est.prefs;
-    liberar = await montarImpressao($('impressao'), buf, destaques, {
+    pdfPronto = await montarImpressao($('impressao'), buf, destaques, {
       papel: pdfPapel, tamanho: pdfTam, fonte: p.fonte, letra: p.letra, entrelinha: p.entrelinha, alinhamento: p.alinhamento, marcas,
       aoProgresso: f => { botao.textContent = 'Preparando… ' + Math.round(f * 100) + '%'; }
     });
-    const tituloAntes = document.title;
+    est.tituloAntes = est.tituloAntes || document.title;
     document.title = (pdfLivro.titulo || 'livro').replace(/[\\/:*?"<>|]/g, '') + (marcas ? ' (anotado)' : '');
-    $('pdf').hidden = true;
-    await new Promise(r => setTimeout(r, 300));
-    window.print();
-    document.title = tituloAntes;
+    botao.textContent = 'Salvar PDF';
+    msg('pdf-msg', 'Pronto. Toque em “Salvar PDF” para abrir a janela de impressão.');
   } catch (e) {
     console.error(e);
-    msg('pdf-msg', 'Não foi possível gerar o PDF. ' + traduzirErro(e) + ' Tente de novo.', true);
-    $('pdf').hidden = false;
+    limparPdf();
+    botao.textContent = 'Gerar PDF';
+    msg('pdf-msg', 'Não foi possível preparar o PDF. ' + traduzirErro(e) + ' Tente de novo.', true);
   } finally {
-    gerandoPdf = false; botao.disabled = false; botao.textContent = 'Gerar PDF';
-    // libera depois que a janela de impressão fechar
-    setTimeout(() => { $('impressao').innerHTML = ''; if (liberar) liberar(); }, 1500);
+    gerandoPdf = false; botao.disabled = false;
   }
 });
+// qualquer mudança nas opções exige preparar de novo
+['pdf-menos', 'pdf-mais', 'pdf-marcas'].forEach(id => $(id).addEventListener('click', () => { if (pdfPronto) { limparPdf(); $('pdf-gerar').textContent = 'Gerar PDF'; msg('pdf-msg', ''); } }));
+document.querySelectorAll('#pdf-papel .estilo').forEach(b => b.addEventListener('click', () => { if (pdfPronto) { limparPdf(); $('pdf-gerar').textContent = 'Gerar PDF'; msg('pdf-msg', ''); } }));
 
 let notaAtual = null;
 function abrirNota(d, novo) {
@@ -784,7 +807,7 @@ function renderAparencia() {
       el('div', { classe: 'passos' }, [menos, val, mais])
     ]));
   });
-  if ($('auto-vel')) $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
+  if ($('auto-vel')) $('auto-vel').textContent = est.prefs.velocidade + ' lin/min';
   const rolagem = est.prefs.modo !== 'paginas';
   $('c-ant').innerHTML = rolagem ? '<span aria-hidden="true">▲</span> Subir' : '<span aria-hidden="true">‹</span> Anterior';
   $('c-prox').innerHTML = rolagem ? 'Descer <span aria-hidden="true">▼</span>' : 'Próxima <span aria-hidden="true">›</span>';

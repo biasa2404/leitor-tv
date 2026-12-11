@@ -44,17 +44,15 @@
     <div class="trecho-moldura">
       <div id="trecho" class="trecho" aria-label="Texto do livro"></div>
       <div id="trecho-camada" class="trecho-camada"></div>
+      <p id="trecho-dica" class="trecho-dica" hidden></p>
       <p id="trecho-vazio" class="trecho-vazio suave">Abra um livro na TV para ver aqui o mesmo trecho.</p>
     </div>
-    <div class="trecho-barra">
-      <button class="btn mini primario" id="marcar" type="button" aria-pressed="false">✎ Marcar trecho</button>
-      <span class="suave pequeno" id="trecho-dica">Toque em “Marcar trecho” e depois na primeira e na última palavra. A TV acompanha o texto deste celular.</span>
-    </div>
-    <div class="auto-barra">
-      <button class="btn mini" id="auto" type="button" aria-pressed="false">▶ Rolagem automática</button>
+    <div class="controles">
+      <button class="btn mini primario" id="marcar" type="button" aria-pressed="false">✎ Marcar</button>
+      <button class="btn mini" id="auto" type="button" aria-pressed="false">▶ Automática</button>
       <div class="auto-vel">
         <button class="btn mini" id="auto-menos" type="button" aria-label="Mais devagar">−</button>
-        <span id="auto-vel">10 linhas/min</span>
+        <span id="auto-vel" aria-label="Velocidade em linhas por minuto">10 lin/min</span>
         <button class="btn mini" id="auto-mais" type="button" aria-label="Mais rápido">+</button>
       </div>
     </div>
@@ -208,7 +206,7 @@
       <div class="passos"><button class="btn" id="pdf-menos" type="button" aria-label="Diminuir letra do PDF">−</button><span class="val" id="pdf-tam">11 pt</span><button class="btn" id="pdf-mais" type="button" aria-label="Aumentar letra do PDF">+</button></div>
     </div>
     <label class="check"><input type="checkbox" id="pdf-marcas" checked> Incluir marcações e anotações</label>
-    <p class="dica-pdf">Usa a fonte e a letra das anotações escolhidas em Aparência. Na janela que abrir, escolha <b>Salvar como PDF</b>. No iPhone: toque em compartilhar na tela de impressão e depois em <b>Salvar em Arquivos</b>.</p>
+    <p class="dica-pdf">Usa a fonte e a letra das anotações escolhidas em Aparência. Primeiro toque em <b>Gerar PDF</b>; quando ficar pronto, toque em <b>Salvar PDF</b>. No computador, escolha <b>Salvar como PDF</b> como impressora. No iPhone, na tela de impressão, toque em compartilhar (quadrado com seta) e depois em <b>Salvar em Arquivos</b>.</p>
     <p id="pdf-msg" class="erro" role="alert"></p>
     <div class="modal-botoes">
       <button class="btn" id="pdf-cancelar" type="button">Cancelar</button>
