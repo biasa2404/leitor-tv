@@ -39,6 +39,7 @@ function abrirAba(id) {
   document.querySelectorAll('.aba').forEach(a => { a.hidden = a.id !== id; });
   document.querySelectorAll('.abas button').forEach(b => b.classList.toggle('ativa', b.getAttribute('data-aba') === id));
   if (id === 'a-indice') renderIndice();
+  if (id === 'a-revisar') carregarRevisao();
   window.scrollTo(0, 0);
 }
 $('tv-pilula').addEventListener('click', () => abrirAba('a-tv'));
@@ -142,7 +143,8 @@ function renderTvs() {
   $('st-rotulo').textContent = tv ? (online(tv) ? 'Na TV agora' : 'Última vez na TV') : 'Nenhuma TV conectada';
   $('st-titulo').textContent = tv ? (s.titulo || (s.tela === 'biblioteca' ? 'Biblioteca' : '—')) : 'Conecte uma TV na aba TV';
   $('st-detalhe').textContent = [s.capitulo, s.percentual != null ? pct(s.percentual) : ''].filter(Boolean).join(' · ');
-  sincronizarTrecho(tv && online(tv) ? s : (tv ? s : {}));
+  sincronizarTrecho(tv ? s : {});
+  ligarAoVivo();
   const lista = $('tv-lista'); lista.innerHTML = '';
   $('tv-vazia').hidden = est.tvs.length > 0;
   est.tvs.forEach(t => {
@@ -392,16 +394,23 @@ $('trecho-seguir').addEventListener('click', () => {
   $('trecho-seguir').textContent = pausar ? 'Voltar ao trecho da TV' : 'Seguindo a TV';
 });
 
+const CAMPOS_DESTAQUE = 'id,livro_id,cfi,texto,nota,cor,estilo,nota_estilo,capitulo,revisar,proxima_revisao,intervalo_dias,revisoes,criado_em';
 const dadosDestaques = {
+  async pendentes() {
+    if (MODO_TESTE) return (window.__teste.destaques || []).filter(d => d.revisar !== false && (!d.proxima_revisao || Date.parse(d.proxima_revisao) <= Date.now()));
+    const r = await supa().from('destaques').select(CAMPOS_DESTAQUE).eq('revisar', true).lte('proxima_revisao', new Date().toISOString()).order('proxima_revisao').limit(50);
+    if (r.error) throw r.error;
+    return r.data;
+  },
   async listar(livroId) {
     if (MODO_TESTE) return (window.__teste.destaques || []).filter(d => d.livro_id === livroId);
-    const r = await supa().from('destaques').select('id,livro_id,cfi,texto,nota,cor,criado_em').eq('livro_id', livroId).order('criado_em');
+    const r = await supa().from('destaques').select(CAMPOS_DESTAQUE).eq('livro_id', livroId).order('criado_em');
     if (r.error) throw r.error;
     return r.data;
   },
   async criar(d) {
-    if (MODO_TESTE) { const n = Object.assign({ id: 't' + Date.now() }, d); window.__teste.destaques.push(n); return n; }
-    const r = await supa().from('destaques').insert(Object.assign({ user_id: uid() }, d)).select('id,livro_id,cfi,texto,nota,cor,criado_em').single();
+    if (MODO_TESTE) { const n = Object.assign({ id: 't' + Date.now(), intervalo_dias: 1, revisoes: 0, proxima_revisao: new Date(Date.now() + 86400000).toISOString() }, d); window.__teste.destaques.push(n); return n; }
+    const r = await supa().from('destaques').insert(Object.assign({ user_id: uid() }, d)).select(CAMPOS_DESTAQUE).single();
     if (r.error) throw r.error;
     return r.data;
   },
@@ -426,6 +435,15 @@ async function carregarDestaques(livroId) {
 }
 
 let selecaoAtual = null;
+let estiloAtual = lerLocal('leitor-estilo') || 'marca';
+function marcarBotoes(sel, attr, valor) {
+  document.querySelectorAll(sel).forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute(attr) === valor)));
+}
+marcarBotoes('#barra-selecao .estilo', 'data-estilo', estiloAtual);
+document.querySelectorAll('#barra-selecao .estilo').forEach(b => b.addEventListener('click', () => {
+  estiloAtual = b.getAttribute('data-estilo'); guardarLocal('leitor-estilo', estiloAtual);
+  marcarBotoes('#barra-selecao .estilo', 'data-estilo', estiloAtual);
+}));
 trecho.on('selecao', sel => {
   selecaoAtual = sel;
   $('sel-texto').textContent = '“' + sel.texto + '”';
@@ -434,26 +452,32 @@ trecho.on('selecao', sel => {
 function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); }
 $('sel-cancelar').addEventListener('click', fecharSelecao);
 document.querySelectorAll('#barra-selecao .cor').forEach(b => b.addEventListener('click', () => {
-  if (selecaoAtual) salvarNovo(b.getAttribute('data-cor'), null);
+  if (selecaoAtual) salvarNovo({ cor: b.getAttribute('data-cor'), estilo: estiloAtual });
 }));
 $('sel-nota').addEventListener('click', () => {
   if (!selecaoAtual) return;
-  abrirNota({ cfi: selecaoAtual.cfi, texto: selecaoAtual.texto, cor: 'amarelo', nota: '' }, true);
+  abrirNota({ cfi: selecaoAtual.cfi, texto: selecaoAtual.texto, cor: 'amarelo', estilo: estiloAtual, nota: '', nota_estilo: lerLocal('leitor-formato') || 'caneta', revisar: true }, true);
 });
 
-async function salvarNovo(cor, nota) {
+function capituloNaTv() { const tv = tvAlvo(); return tv && tv.estado ? tv.estado.capitulo || null : null; }
+
+async function salvarNovo(campos) {
   const livroId = trecho.livroAtual();
   if (!selecaoAtual || !livroId) return false;
-  const d = { livro_id: livroId, cfi: selecaoAtual.cfi, texto: selecaoAtual.texto.slice(0, 2000), cor, nota: nota || null };
+  const d = Object.assign({
+    livro_id: livroId, cfi: selecaoAtual.cfi, texto: selecaoAtual.texto.slice(0, 2000), capitulo: capituloNaTv(),
+    estilo: 'marca', nota: null, nota_estilo: 'caneta', revisar: true
+  }, campos);
   try {
     const n = await dadosDestaques.criar(d);
     est.destaques.push(n);
     trecho.definirDestaques(est.destaques);
     fecharSelecao();
-    msg('c-msg', nota ? 'Anotação salva. O destaque aparece na TV.' : 'Destaque salvo. Ele aparece na TV.');
+    atualizarSeloRevisao();
+    msg('c-msg', d.nota ? 'Anotação salva. Ela aparece na margem do livro na TV.' : 'Marcação salva. Ela aparece na TV.');
     return true;
   } catch (e) {
-    msg('c-msg', 'Não foi possível salvar o destaque. ' + traduzirErro(e) + ' Tente de novo.', true);
+    msg('c-msg', 'Não foi possível salvar. ' + traduzirErro(e) + ' Tente de novo.', true);
     return false;
   }
 }
@@ -464,31 +488,35 @@ function abrirNota(d, novo) {
   $('nota-titulo').textContent = '“' + (d.texto || '') + '”';
   $('nota-texto').value = d.nota || '';
   $('nota-remover').hidden = !!novo;
+  $('nota-revisar').checked = d.revisar !== false;
   msg('nota-erro', '');
   marcarCor(d.cor || 'amarelo');
+  marcarEstilo(d.estilo || 'marca');
+  marcarFormato(d.nota_estilo || 'caneta');
   $('nota').hidden = false;
   setTimeout(() => $('nota-texto').focus(), 50);
 }
-function marcarCor(cor) {
-  notaAtual.cor = cor;
-  document.querySelectorAll('#nota-cores .cor').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-cor') === cor)));
-}
+function marcarCor(cor) { notaAtual.cor = cor; marcarBotoes('#nota-cores .cor', 'data-cor', cor); }
+function marcarEstilo(v) { notaAtual.estilo = v; marcarBotoes('#nota-estilos .estilo', 'data-estilo', v); }
+function marcarFormato(v) { notaAtual.nota_estilo = v; marcarBotoes('#nota-formatos .estilo', 'data-formato', v); }
 document.querySelectorAll('#nota-cores .cor').forEach(b => b.addEventListener('click', () => marcarCor(b.getAttribute('data-cor'))));
+document.querySelectorAll('#nota-estilos .estilo').forEach(b => b.addEventListener('click', () => marcarEstilo(b.getAttribute('data-estilo'))));
+document.querySelectorAll('#nota-formatos .estilo').forEach(b => b.addEventListener('click', () => { marcarFormato(b.getAttribute('data-formato')); guardarLocal('leitor-formato', notaAtual.nota_estilo); }));
 $('nota-cancelar').addEventListener('click', () => { $('nota').hidden = true; notaAtual = null; });
 $('nota-salvar').addEventListener('click', async () => {
   if (!notaAtual) return;
-  const nota = $('nota-texto').value.trim();
+  const campos = { nota: $('nota-texto').value.trim() || null, cor: notaAtual.cor, estilo: notaAtual.estilo, nota_estilo: notaAtual.nota_estilo, revisar: $('nota-revisar').checked };
   if (notaAtual.novo) {
-    if (await salvarNovo(notaAtual.cor, nota)) { $('nota').hidden = true; notaAtual = null; }
+    if (await salvarNovo(campos)) { $('nota').hidden = true; notaAtual = null; }
     else msg('nota-erro', 'Não foi possível salvar. Tente de novo.', true);
     return;
   }
   try {
-    await dadosDestaques.atualizar(notaAtual.id, { nota: nota || null, cor: notaAtual.cor });
+    await dadosDestaques.atualizar(notaAtual.id, campos);
     const d = est.destaques.find(x => x.id === notaAtual.id);
-    if (d) { d.nota = nota || null; d.cor = notaAtual.cor; }
+    if (d) Object.assign(d, campos);
     trecho.definirDestaques(est.destaques);
-    renderDestaques();
+    renderDestaques(); atualizarSeloRevisao();
     $('nota').hidden = true; notaAtual = null;
   } catch (e) { msg('nota-erro', 'Não foi possível salvar. ' + traduzirErro(e), true); }
 });
@@ -498,10 +526,73 @@ $('nota-remover').addEventListener('click', async () => {
     await dadosDestaques.remover(notaAtual.id);
     est.destaques = est.destaques.filter(x => x.id !== notaAtual.id);
     trecho.definirDestaques(est.destaques);
-    renderDestaques();
+    renderDestaques(); atualizarSeloRevisao();
     $('nota').hidden = true; notaAtual = null;
   } catch (e) { msg('nota-erro', 'Não foi possível remover. ' + traduzirErro(e), true); }
 });
+
+// ---------------- Revisão espaçada ----------------
+// Intervalos crescentes: errou → amanhã; com esforço → ×1,6; lembrou bem → ×2,5 (mínimo 3 dias).
+function proximoIntervalo(d, nivel) {
+  const atual = Number(d.intervalo_dias) || 1;
+  if (nivel === 0) return 1;
+  if (nivel === 1) return Math.max(2, Math.round(atual * 1.6));
+  return Math.max(3, Math.round(atual * 2.5));
+}
+function diasTexto(n) { return n === 1 ? 'amanhã' : 'em ' + n + ' dias'; }
+
+const revisao = { fila: [], atual: null };
+async function carregarRevisao() {
+  try {
+    revisao.fila = await dadosDestaques.pendentes();
+    atualizarSeloRevisao(revisao.fila.length);
+    proximaRevisao();
+  } catch (e) { msg('r-msg', 'Não foi possível carregar a revisão. ' + traduzirErro(e), true); }
+}
+function atualizarSeloRevisao(n) {
+  if (n == null) { dadosDestaques.pendentes().then(l => atualizarSeloRevisao(l.length)).catch(() => {}); return; }
+  $('selo-revisar').hidden = !n;
+  $('selo-revisar').textContent = n;
+}
+function proximaRevisao() {
+  const d = revisao.atual = revisao.fila.shift() || null;
+  $('r-cartao').hidden = !d;
+  $('r-verso').hidden = true;
+  $('r-mostrar').hidden = false;
+  $('r-resposta').value = '';
+  if (!d) {
+    $('r-resumo').textContent = 'Nada para revisar agora. Os trechos que você marcar voltam aqui em intervalos cada vez maiores: amanhã, depois em alguns dias, depois em semanas.';
+    return;
+  }
+  $('r-resumo').textContent = (revisao.fila.length + 1) + ' para revisar hoje.';
+  const livro = est.livros.find(l => l.id === d.livro_id);
+  $('r-livro').textContent = [livro ? livro.titulo : '', d.capitulo].filter(Boolean).join(' · ');
+  $('r-pergunta').textContent = d.nota
+    ? 'Sua anotação foi: “' + d.nota + '”. Que trecho levou você a escrever isso e qual era a ideia?'
+    : 'O que dizia o trecho que você marcou aqui? Tente lembrar a ideia principal antes de ver.';
+  [0, 1, 2].forEach(k => { $('r-p' + k).textContent = diasTexto(proximoIntervalo(d, k)); });
+}
+$('r-mostrar').addEventListener('click', () => {
+  const d = revisao.atual; if (!d) return;
+  $('r-texto').textContent = d.texto || '';
+  $('r-texto').style.setProperty('--c', (CORES_DESTAQUE[d.cor] || CORES_DESTAQUE.amarelo));
+  $('r-nota').textContent = d.nota || '';
+  $('r-verso').hidden = false;
+  $('r-mostrar').hidden = true;
+});
+document.querySelectorAll('.rev-botoes [data-nivel]').forEach(b => b.addEventListener('click', async () => {
+  const d = revisao.atual; if (!d) return;
+  const nivel = Number(b.getAttribute('data-nivel'));
+  const dias = proximoIntervalo(d, nivel);
+  const prox = new Date(Date.now() + dias * 86400000).toISOString();
+  try {
+    await dadosDestaques.atualizar(d.id, { intervalo_dias: dias, proxima_revisao: prox, revisoes: (d.revisoes || 0) + 1 });
+    msg('r-msg', 'Próxima revisão deste trecho: ' + diasTexto(dias) + '.');
+    atualizarSeloRevisao(revisao.fila.length);
+    proximaRevisao();
+  } catch (e) { msg('r-msg', 'Não foi possível salvar a revisão. ' + traduzirErro(e) + ' Toque de novo.', true); }
+}));
+
 trecho.on('toque', d => abrirNota(est.destaques.find(x => x.id === d.id) || d, false));
 
 function renderDestaques() {
@@ -538,7 +629,13 @@ async function salvarPrefs() {
     msg('ap-msg', '');
   } catch (e) { msg('ap-msg', 'Não foi possível salvar. ' + traduzirErro(e) + ' Toque em qualquer ajuste para tentar de novo.', true); }
 }
+function aplicarTemaPagina() {
+  document.documentElement.setAttribute('data-tema', est.prefs.tema);
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.setAttribute('content', { claro: '#f8f7f3', creme: '#f1e8d6', grafite: '#26272a' }[est.prefs.tema] || '#f1e8d6');
+}
 function renderAparencia() {
+  aplicarTemaPagina();
   const c = $('ap-linhas'); c.innerHTML = '';
   AJUSTES.forEach(def => {
     const menos = el('button', { classe: 'btn', type: 'button', 'aria-label': 'Diminuir ' + def.rotulo, texto: '−' });
@@ -560,6 +657,36 @@ $('ap-progresso').addEventListener('click', () => definirPrefs(Object.assign({},
 $('ap-pausa').addEventListener('click', () => {
   const op = [0, 20, 30, 45, 60];
   definirPrefs(Object.assign({}, est.prefs, { pausa: op[(op.indexOf(est.prefs.pausa) + 1) % op.length] }));
+});
+
+// ---------------- Rolagem ao vivo com a TV ----------------
+let aoVivo = { tv: null, canal: null };
+function ligarAoVivo() {
+  const tv = tvAlvo();
+  if (MODO_TESTE || !tv || aoVivo.tv === tv.id) return;
+  if (aoVivo.canal) { try { supa().removeChannel(aoVivo.canal); } catch (e) { /* ignora */ } }
+  aoVivo.tv = tv.id;
+  aoVivo.canal = supa().channel('leitor-' + tv.id, { config: { broadcast: { self: false } } })
+    .on('broadcast', { event: 'posicao' }, m => {
+      const p = m.payload || {};
+      if (p.livro_id && p.livro_id === trecho.livroAtual() && p.cfi) {
+        trechoCfi = p.cfi;
+        trecho.seguir(p.cfi, p.cfi_fim);
+        $('st-detalhe').textContent = [p.capitulo, p.percentual != null ? pct(p.percentual) : ''].filter(Boolean).join(' · ');
+      }
+    })
+    .subscribe();
+}
+let rolarUlt = 0, rolarT = null, rolarCfi = null;
+trecho.on('rolou', cfi => {
+  rolarCfi = cfi;
+  const mandar = () => {
+    rolarUlt = Date.now();
+    if (aoVivo.canal) aoVivo.canal.send({ type: 'broadcast', event: 'rolar', payload: { livro_id: trecho.livroAtual(), cfi: rolarCfi } });
+    if (MODO_TESTE) window.__teste.rolagens = (window.__teste.rolagens || 0) + 1;
+  };
+  clearTimeout(rolarT);
+  if (Date.now() - rolarUlt > 200) mandar(); else rolarT = setTimeout(mandar, 200);
 });
 
 // ---------------- Tempo real ----------------
@@ -594,6 +721,7 @@ async function entrar(sessao) {
     msg('c-msg', 'Não foi possível carregar seus dados. ' + traduzirErro(e), true);
   }
   ouvir();
+  atualizarSeloRevisao();
   if (codigoUrl) {
     history.replaceState(null, '', location.pathname);
     abrirAba('a-tv');

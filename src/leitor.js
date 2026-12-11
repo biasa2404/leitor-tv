@@ -1,6 +1,8 @@
 // Motor de leitura: envolve o epub.js com as preferências do leitor.
 import ePub from 'epubjs';
 import { TEMAS, FONTES } from './comum.js';
+import { desenharMarcas } from './marcas.js';
+import { cfiNoTopo as topoDe, alinhar } from './posicao.js';
 
 function urlFonte(nome) {
   return new URL('fontes/' + nome, document.baseURI).href;
@@ -19,7 +21,9 @@ export function cssFontes() {
     f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-400-normal.woff2', 400, 'normal'),
     f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-400-italic.woff2', 400, 'italic'),
     f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-700-normal.woff2', 700, 'normal'),
-    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-700-italic.woff2', 700, 'italic')
+    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-700-italic.woff2', 700, 'italic'),
+    f('Caveat', 'caveat-latin-400-normal.woff2', 400, 'normal'),
+    f('Caveat', 'caveat-latin-600-normal.woff2', 600, 'normal')
   ].join('\n');
 }
 
@@ -48,7 +52,7 @@ export function criarLeitor(alvo) {
   let livro = null, rend = null, prefs = null, dims = null, escala = 1;
   let localAtual = null, mapaCapitulos = {}, indice = [];
   let ancora = null, ajustando = false, modo = 'rolagem';
-  let destaques = [], aplicados = []; // trecho a manter na tela enquanto a aparência muda
+  let destaques = [], assinatura = '', gapAtual = 0; // trecho a manter na tela enquanto a aparência muda
   const ouvintes = {};
   let ocupado = Promise.resolve();
 
@@ -68,7 +72,7 @@ export function criarLeitor(alvo) {
   }
 
   function aplicarCss() {
-    const css = cssConteudo(prefs, escala);
+    const css = cssLeitor();
     rend.getContents().forEach(c => c.addStylesheetCss(css, 'leitor-tv'));
   }
 
@@ -79,17 +83,24 @@ export function criarLeitor(alvo) {
     const opcoes = modo === 'paginas'
       ? { flow: 'paginated', manager: 'default' }
       : { flow: 'scrolled', manager: 'continuous' };
+    gapAtual = margemPaginas();
+    if (modo === 'paginas') opcoes.gap = gapAtual;
     rend = livro.renderTo(alvo, Object.assign({
       width: dims.largura, height: dims.altura, spread: 'none', allowScriptedContent: false, minSpreadWidth: 99999
     }, opcoes));
     rend.hooks.content.register(contents => {
-      contents.addStylesheetCss(cssConteudo(prefs, escala), 'leitor-tv');
+      contents.addStylesheetCss(cssLeitor(), 'leitor-tv');
+      // redesenha as marcações quando as fontes terminam de carregar
+      const f = contents.document.fonts;
+      setTimeout(redesenhar, 60);
+      if (f && f.ready) f.ready.then(() => setTimeout(redesenhar, 60));
       // remove scripts que vieram no livro (não seriam executados, mas não precisam ficar)
       Array.prototype.forEach.call(contents.document.querySelectorAll('script'), s => s.remove());
       contents.document.addEventListener('mousemove', () => emitir('ponteiro'));
       contents.document.addEventListener('wheel', e => emitir('roda', e), { passive: true });
     });
     rend.on('relocated', loc => {
+      verificarLayout();
       if (ajustando) return; // posições intermediárias durante a mudança de fonte não contam
       if (modo === 'rolagem') {
         // na rolagem contínua o epub.js às vezes aponta para o capítulo seguinte; usa o texto do topo da tela
@@ -110,52 +121,48 @@ export function criarLeitor(alvo) {
     });
     rend.on('keydown', e => emitir('tecla', e));
     rend.on('keyup', e => emitir('teclaSolta', e));
-    aplicados = [];
-    aplicarDestaques();
   }
 
-  // Destaques feitos no celular, mostrados sobre o texto.
-  function aplicarDestaques() {
+  // Margem lateral (em px) que sobra para anotações em cada lado do texto.
+  function margemLateral() { return Math.max(24, Math.round((dims.largura - dims.texto) / 2)); }
+  function margemPaginas() { return margemLateral() * 2; }
+
+  function cssLeitor() {
+    let c = cssConteudo(prefs, escala);
+    if (modo === 'rolagem') c += 'body{padding-left:' + margemLateral() + 'px !important;padding-right:' + margemLateral() + 'px !important;box-sizing:border-box !important;}';
+    return c;
+  }
+
+  // Onde ficam as margens livres na altura de uma linha (coordenadas do capítulo).
+  function margens(y, x) {
+    const m = margemLateral();
+    if (modo === 'rolagem') {
+      const w = dims.largura;
+      return { esq: [0, m], dir: [w - m, w] };
+    }
+    const lay = rend.manager.layout;
+    const pw = lay.pageWidth || (lay.columnWidth + lay.gap);
+    const k = Math.floor(x / pw);
+    const ini = k * pw;
+    return { esq: [ini, ini + lay.gap / 2], dir: [ini + lay.gap / 2 + lay.columnWidth, ini + pw] };
+  }
+
+  // Desenha marca-texto, sublinhados, círculos e anotações em cada capítulo visível.
+  function redesenhar() {
     if (!rend) return;
-    aplicados.forEach(c => { try { rend.annotations.remove(c, 'highlight'); } catch (e) { /* ignora */ } });
-    aplicados = [];
-    destaques.forEach(d => {
+    rend.getContents().forEach(c => {
       try {
-        rend.annotations.highlight(d.cfi, { id: d.id }, null, d.nota ? 'destaque-nota' : 'destaque',
-          { fill: CORES_DESTAQUE[d.cor] || CORES_DESTAQUE.amarelo, 'fill-opacity': '0.45', 'mix-blend-mode': prefs && prefs.tema === 'grafite' ? 'normal' : 'multiply' });
-        aplicados.push(d.cfi);
-      } catch (e) { /* trecho inválido para este livro */ }
+        desenharMarcas(c, destaques, { tema: prefs.tema, fonteBase: Math.round(prefs.tamanho * escala), margens });
+      } catch (e) { console.error(e); }
     });
+    assinatura = assinaturaLayout();
   }
+  function assinaturaLayout() {
+    return rend ? rend.getContents().map(c => c.document && c.document.documentElement ? c.document.documentElement.scrollWidth + 'x' + c.document.documentElement.scrollHeight : '').join('|') : '';
+  }
+  function verificarLayout() { if (assinaturaLayout() !== assinatura) redesenhar(); }
 
-  // Posição do primeiro texto visível no alto da área de leitura (modo rolagem).
-  function cfiNoTopo() {
-    try {
-      const c = rend.manager.container;
-      const cr = c.getBoundingClientRect();
-      const views = rend.manager.views.all();
-      for (let i = 0; i < views.length; i++) {
-        const v = views[i];
-        if (!v.iframe || !v.contents) continue;
-        const ir = v.iframe.getBoundingClientRect();
-        if (ir.bottom <= cr.top + 2 || ir.top >= cr.bottom) continue;
-        const doc = v.contents.document;
-        const y0 = Math.max(cr.top, ir.top) - ir.top;
-        for (let dy = 4; dy < Math.min(cr.height, ir.bottom - cr.top); dy += 12) {
-          for (let x = 8; x < ir.width; x += Math.max(20, Math.round(ir.width / 6))) {
-            let r = null;
-            if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y0 + dy);
-            else if (doc.caretPositionFromPoint) { const p = doc.caretPositionFromPoint(x, y0 + dy); if (p) { r = doc.createRange(); r.setStart(p.offsetNode, p.offset); } }
-            if (r && r.startContainer && r.startContainer.nodeType === 3 && r.startContainer.textContent.trim()) {
-              r.collapse(true);
-              return { cfi: v.contents.cfiFromRange(r), indice: v.section.index };
-            }
-          }
-        }
-      }
-    } catch (e) { /* usa a posição do epub.js */ }
-    return null;
-  }
+  function cfiNoTopo() { return topoDe(rend); }
 
   // Na rolagem, avança ou volta cerca de 80% da altura, deixando as últimas linhas à vista.
   function rolar(direcao) {
@@ -184,27 +191,7 @@ export function criarLeitor(alvo) {
     if (modo === 'rolagem') { await new Promise(r => setTimeout(r, 150)); alinharNoTopo(alvoCfi); }
   }
 
-  // Na rolagem contínua, garante que o trecho pedido fique exatamente no alto da tela.
-  function alinharNoTopo(alvoCfi) {
-    try {
-      const c = rend.manager.container;
-      const cr = c.getBoundingClientRect();
-      const views = rend.manager.views.all();
-      for (let i = 0; i < views.length; i++) {
-        const v = views[i];
-        if (!v.contents) continue;
-        let r = null;
-        try { r = v.contents.range(alvoCfi); } catch (e) { r = null; }
-        if (!r) continue;
-        const rects = r.getClientRects();
-        const rr = rects.length ? rects[0] : r.getBoundingClientRect();
-        const ir = v.iframe.getBoundingClientRect();
-        const delta = Math.round(ir.top + rr.top - cr.top);
-        if (Math.abs(delta) > 2) c.scrollTop += delta;
-        return;
-      }
-    } catch (e) { /* mantém a posição do epub.js */ }
-  }
+  function alinharNoTopo(alvoCfi) { alinhar(rend, alvoCfi, false); }
 
   // Executa operações de navegação uma de cada vez.
   function emFila(fn) {
@@ -264,7 +251,17 @@ export function criarLeitor(alvo) {
     proxima() { ancora = null; if (modo === 'rolagem') { rolar(1); return Promise.resolve(); } return emFila(() => rend && rend.next()); },
     anterior() { ancora = null; if (modo === 'rolagem') { rolar(-1); return Promise.resolve(); } return emFila(() => rend && rend.prev()); },
     modo() { return modo; },
-    definirDestaques(lista) { destaques = lista || []; aplicarDestaques(); },
+    // O celular rolou: leva o mesmo trecho para o alto da TV.
+    acompanhar(cfi) {
+      if (!rend || !cfi) return;
+      ancora = null;
+      if (modo === 'rolagem') {
+        if (!alinhar(rend, cfi, false)) emFila(() => exibirEstavel(cfi));
+      } else {
+        emFila(() => rend.display(cfi));
+      }
+    },
+    definirDestaques(lista) { destaques = lista || []; redesenhar(); },
     irPara(alvoHref) { ancora = null; return emFila(() => rend && exibirEstavel(alvoHref)); },
 
     // Aplica novas preferências mantendo o trecho atual na tela.
@@ -277,7 +274,7 @@ export function criarLeitor(alvo) {
         const mudouDims = !dims || novasDims.largura !== dims.largura || novasDims.altura !== dims.altura;
         dims = novasDims;
         const novoModo = prefs.modo === 'paginas' ? 'paginas' : 'rolagem';
-        if (novoModo !== modo) {
+        if (novoModo !== modo || (modo === 'paginas' && margemPaginas() !== gapAtual)) {
           criarRendicao();
           await exibirEstavel(cfi || undefined);
           return;
@@ -293,6 +290,8 @@ export function criarLeitor(alvo) {
           ajustando = false;
         }
         if (cfi) await rend.display(cfi);
+        if (modo === 'rolagem' && cfi) alinharNoTopo(cfi);
+        redesenhar();
       });
     },
 

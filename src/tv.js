@@ -51,7 +51,7 @@ function dimensoes() {
   const h = seg.clientHeight - parseFloat(getComputedStyle(seg).paddingTop) * 2;
   const rodape = p.progresso ? Math.round(window.innerHeight * 0.05) : 0;
   const mv = Math.round(window.innerHeight * p.margem / 100);
-  return { largura: Math.round(w * p.largura / 100), altura: Math.max(200, h - rodape - mv * 2), topo: mv };
+  return { largura: Math.round(w), texto: Math.round(w * p.largura / 100), altura: Math.max(200, h - rodape - mv * 2), topo: mv };
 }
 
 function aplicarAparencia() {
@@ -67,7 +67,7 @@ function aplicarAparencia() {
   // amostra do ajuste inicial
   const a = $('amostra');
   const t = TEMAS[p.tema];
-  a.style.width = d.largura + 'px';
+  a.style.width = d.texto + 'px';
   a.style.fontFamily = FONTES[p.fonte];
   a.style.fontSize = Math.round(p.tamanho * escala()) + 'px';
   a.style.lineHeight = p.entrelinha;
@@ -491,7 +491,20 @@ leitor.on('local', l => {
   clearTimeout(posT);
   posT = setTimeout(salvarPosicaoAgora, 1500);
   agendarStatus();
+  enviarPosicaoAoVivo();
 });
+
+// Posição ao vivo para o celular acompanhar a rolagem (rápido, sem esperar o banco).
+let enviarAoVivo = null, aoVivoT = null, aoVivoUlt = 0;
+function enviarPosicaoAoVivo() {
+  if (!enviarAoVivo || !est.livro || !est.local) return;
+  const mandar = () => {
+    aoVivoUlt = Date.now();
+    enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual });
+  };
+  clearTimeout(aoVivoT);
+  if (Date.now() - aoVivoUlt > 250) mandar(); else aoVivoT = setTimeout(mandar, 250);
+}
 leitor.on('locais', json => {
   if (est.livro) est.dados.salvarLocais(est.livro.id, json).catch(() => { /* só melhora o progresso; tenta outra vez na próxima abertura */ });
 });
@@ -602,7 +615,7 @@ function dadosSupabase(sessao, dispositivoId) {
       if (r.error) throw r.error;
     },
     async destaques(id) {
-      const r = await s.from('destaques').select('id,cfi,cor,nota').eq('livro_id', id);
+      const r = await s.from('destaques').select('id,cfi,cor,nota,estilo,nota_estilo').eq('livro_id', id);
       if (r.error) throw r.error;
       return r.data;
     },
@@ -633,6 +646,12 @@ function dadosSupabase(sessao, dispositivoId) {
         })
         .subscribe(st => { ouvintes.conexao && ouvintes.conexao(st); });
       return canal;
+    },
+    // Canal ao vivo (sem banco) para rolar TV e celular juntos.
+    aoVivo(aoRolar) {
+      const canal = s.channel('leitor-' + dispositivoId, { config: { broadcast: { self: false } } });
+      canal.on('broadcast', { event: 'rolar' }, m => aoRolar(m.payload || {})).subscribe();
+      return p => canal.send({ type: 'broadcast', event: 'posicao', payload: p });
     },
     async desconectar() {
       const tk = (await s.auth.getSession()).data.session;
@@ -754,6 +773,7 @@ async function iniciarSessao(sessao, dispositivoId) {
   est.dados = dadosSupabase(sessao, dispositivoId);
   $('bib-conta').textContent = 'Conectada à conta ' + est.dados.conta();
   await comecar();
+  ligarAoVivo();
   est.dados.ouvir({
     prefs: p => {
       // ignora o eco das próprias mudanças enquanto a pessoa ainda está ajustando na TV
@@ -766,9 +786,18 @@ async function iniciarSessao(sessao, dispositivoId) {
     destaques: recarregarDestaques,
     revogado: async () => { await supa().auth.signOut({ scope: 'local' }); try { localStorage.removeItem('leitor-tv-dispositivo'); } catch (e) { /* ignora */ } location.reload(); },
     livros: () => { if (est.tela === 't-biblioteca') carregarBiblioteca(true); },
+    conexaoAoVivo: null,
     conexao: st => {
       if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') aviso('Conexão com o celular instável. Tentando reconectar…', null, null, true);
     }
+  });
+}
+
+function ligarAoVivo() {
+  if (!est.dados.aoVivo) return;
+  enviarAoVivo = est.dados.aoVivo(p => {
+    if (!est.livro || p.livro_id !== est.livro.id || est.tela !== 't-leitura' || est.menu || est.ajuste) return;
+    leitor.acompanhar(p.cfi);
   });
 }
 
