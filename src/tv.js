@@ -69,6 +69,10 @@ function aplicarAparencia() {
   $('livro').style.width = d.largura + 'px';
   $('livro').style.height = d.altura + 'px';
   $('livro').style.marginTop = d.topo + 'px';
+  // No modo páginas a coluna é centralizada pelo leitor; desloca o quadro inteiro para o lado escolhido.
+  const sobraPag = Math.max(0, Math.round((d.largura - d.texto) / 2) - 24);
+  const desl = p.modo === 'paginas' ? (p.posicao === 'esquerda' ? -sobraPag : p.posicao === 'direita' ? sobraPag : 0) : 0;
+  $('livro').style.transform = desl ? 'translateX(' + desl + 'px)' : '';
   // amostra do ajuste inicial
   const a = $('amostra');
   const t = TEMAS[p.tema];
@@ -79,6 +83,8 @@ function aplicarAparencia() {
   a.style.textAlign = p.alinhamento === 'justificado' ? 'justify' : 'left';
   a.style.color = t.texto;
   a.style.marginTop = d.topo + 'px';
+  a.style.marginLeft = p.posicao === 'esquerda' ? '24px' : 'auto';
+  a.style.marginRight = p.posicao === 'direita' ? '24px' : 'auto';
   if (leitor.aberto()) leitor.ajustar(p, d, escala());
   atualizarMenu();
 }

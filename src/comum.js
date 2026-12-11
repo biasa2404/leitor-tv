@@ -10,6 +10,7 @@ export const PREF_PADRAO = {
   fonte: 'serifa',        // serifa | sem-serifa
   tamanho: 36,            // px na TV (base 1920x1080)
   largura: 70,            // % da área útil
+  posicao: 'centro',      // esquerda | centro | direita (coluna em relação à tela)
   entrelinha: 1.6,
   margem: 6,              // % vertical (acima e abaixo do texto)
   alinhamento: 'esquerda',// esquerda | justificado
@@ -27,9 +28,10 @@ export const AJUSTES = [
   { chave: 'fonte', rotulo: 'Fonte', opcoes: [['serifa', 'Com serifa'], ['sem-serifa', 'Sem serifa']] },
   { chave: 'tamanho', rotulo: 'Tamanho', min: 20, max: 96, passo: 2, fmt: v => v + ' px' },
   { chave: 'largura', rotulo: 'Largura', min: 35, max: 100, passo: 5, fmt: v => v + '%' },
+  { chave: 'posicao', rotulo: 'Posição na tela', opcoes: [['esquerda', 'À esquerda'], ['centro', 'No centro'], ['direita', 'À direita']] },
   { chave: 'entrelinha', rotulo: 'Entrelinhas', min: 1.2, max: 2.4, passo: 0.1, fmt: v => v.toFixed(1).replace('.', ',') },
   { chave: 'margem', rotulo: 'Margens', min: 0, max: 15, passo: 1, fmt: v => v + '%' },
-  { chave: 'alinhamento', rotulo: 'Alinhamento', opcoes: [['esquerda', 'À esquerda'], ['justificado', 'Justificado']] },
+  { chave: 'alinhamento', rotulo: 'Alinhamento do texto', opcoes: [['esquerda', 'À esquerda'], ['justificado', 'Justificado']] },
   { chave: 'borda', rotulo: 'Borda da TV', min: 0, max: 10, passo: 1, fmt: v => v + '%' }
 ];
 

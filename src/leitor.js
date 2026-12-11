@@ -182,19 +182,26 @@ export function criarLeitor(alvo) {
   // Margem lateral (em px) que sobra para anotações em cada lado do texto.
   function margemLateral() { return Math.max(24, Math.round((dims.largura - dims.texto) / 2)); }
   function margemPaginas() { return margemLateral() * 2; }
+  // Na rolagem, a sobra de largura vai toda para um lado quando o texto fica à esquerda ou à direita.
+  function margensRolagem() {
+    const sobra = Math.max(48, dims.largura - dims.texto);
+    if (prefs.posicao === 'esquerda') return [24, sobra - 24];
+    if (prefs.posicao === 'direita') return [sobra - 24, 24];
+    const m = margemLateral(); return [m, m];
+  }
 
   function cssLeitor() {
     let c = cssConteudo(prefs, escala);
-    if (modo === 'rolagem') c += 'body{padding-left:' + margemLateral() + 'px !important;padding-right:' + margemLateral() + 'px !important;box-sizing:border-box !important;}';
+    if (modo === 'rolagem') { const [e, d] = margensRolagem(); c += 'body{padding-left:' + e + 'px !important;padding-right:' + d + 'px !important;box-sizing:border-box !important;}'; }
     return c;
   }
 
   // Onde ficam as margens livres na altura de uma linha (coordenadas do capítulo).
   function margens(y, x) {
-    const m = margemLateral();
     if (modo === 'rolagem') {
       const w = dims.largura;
-      return { esq: [0, m], dir: [w - m, w] };
+      const [e, d] = margensRolagem();
+      return { esq: [0, e], dir: [w - d, w] };
     }
     const lay = rend.manager.layout;
     const pw = lay.pageWidth || (lay.columnWidth + lay.gap);
