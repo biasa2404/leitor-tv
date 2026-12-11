@@ -2,7 +2,7 @@
 import qrcode from 'qrcode-generator';
 import {
   CONFIG, AJUSTES, PREF_PADRAO, TEMAS, FONTES, normalizarPrefs, mudarAjuste, valorAjuste,
-  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro
+  configurado, supa, funcaoPareamento, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache
 } from './comum.js';
 import { criarLeitor, extrairDados } from './leitor.js';
 
@@ -289,9 +289,9 @@ function tratarTecla(e) {
   const avisoComBotao = !$('aviso').hidden && !$('aviso-botao').hidden;
   if (lendo && !avisoComBotao) {
     e.preventDefault();
-    if (acao === 'dir' || acao === 'proxima') paginar(1);
-    else if (acao === 'esq' || acao === 'anterior') paginar(-1);
-    else if (acao === 'ok' || acao === 'cima' || acao === 'baixo') abrirMenu();
+    if (acao === 'dir' || acao === 'proxima' || acao === 'baixo') paginar(1);
+    else if (acao === 'esq' || acao === 'anterior' || acao === 'cima') paginar(-1);
+    else if (acao === 'ok') abrirMenu();
     return;
   }
   // controles de ajuste: ← → mudam o valor
@@ -337,6 +337,7 @@ leitor.on('ponteiro', mostrarPonteiro);
 let rodaT = 0;
 function tratarRoda(e) {
   if (est.tela !== 't-leitura' || est.menu || est.ajuste) return;
+  if (leitor.modo() === 'rolagem') { verificarPausa(); return; } // a rolagem nativa cuida disso
   if (Date.now() - rodaT < 350) return;
   rodaT = Date.now();
   paginar(e.deltaY > 0 ? 1 : -1);
@@ -456,15 +457,16 @@ async function abrirLivro(id, cfiDestino) {
   $('abrindo-texto').textContent = 'Abrindo “' + livro.titulo + '”…';
   aplicarAparencia();
   try {
-    const [buffer, locais, estadoServidor] = await Promise.all([
-      est.dados.arquivo(livro), est.dados.locais(id).catch(() => null), est.dados.estado(id).catch(() => null)
+    const [buffer, locais, estadoServidor, destaques] = await Promise.all([
+      est.dados.arquivo(livro), est.dados.locais(id).catch(() => null), est.dados.estado(id).catch(() => null),
+      est.dados.destaques(id).catch(() => [])
     ]);
     const local = lerLocal('leitor-pos-' + id);
     let estado = estadoServidor;
     if (local && (!estado || Date.parse(local.atualizado_em) > Date.parse(estado.atualizado_em))) estado = local;
     if (est.livro !== livro) return;
     await leitor.abrir(buffer, {
-      cfi: cfiDestino || (estado && estado.cfi), locais, prefs: est.prefs, dims: dimensoes(), escala: escala()
+      cfi: cfiDestino || (estado && estado.cfi), locais, destaques, prefs: est.prefs, dims: dimensoes(), escala: escala()
     });
     $('abrindo').hidden = true;
     focarPrimeiro();
@@ -506,13 +508,22 @@ function salvarPosicaoAgora() {
 
 // ---------------- Status para o celular e comandos ----------------
 let statusT = null;
-function agendarStatus() { clearTimeout(statusT); statusT = setTimeout(enviarStatus, 1500); }
+function agendarStatus() { clearTimeout(statusT); statusT = setTimeout(enviarStatus, 800); }
+
+async function recarregarDestaques() {
+  if (!est.livro || !leitor.aberto()) return;
+  const id = est.livro.id;
+  try { const l = await est.dados.destaques(id); if (est.livro && est.livro.id === id) leitor.definirDestaques(l); } catch (e) { /* tenta na próxima mudança */ }
+}
 function enviarStatus() {
   if (!est.dados) return;
   const s = { tela: est.tela === 't-leitura' ? 'leitura' : 'biblioteca' };
   if (est.livro) {
     s.livro_id = est.livro.id; s.titulo = est.livro.titulo;
-    if (est.local) { s.capitulo = est.local.capitulo; s.percentual = est.local.percentual; s.inicio = est.local.inicio; s.fim = est.local.fim; }
+    if (est.local) {
+      s.capitulo = est.local.capitulo; s.percentual = est.local.percentual; s.inicio = est.local.inicio; s.fim = est.local.fim;
+      s.cfi = est.local.cfi; s.cfi_fim = est.local.cfiFim; // o celular mostra este mesmo trecho
+    }
   }
   est.dados.status(s).catch(() => { /* tentará de novo no próximo envio */ });
 }
@@ -590,6 +601,11 @@ function dadosSupabase(sessao, dispositivoId) {
       const r = await s.from('estado_leitura').upsert(Object.assign({ user_id: uid, livro_id: id }, e));
       if (r.error) throw r.error;
     },
+    async destaques(id) {
+      const r = await s.from('destaques').select('id,cfi,cor,nota').eq('livro_id', id);
+      if (r.error) throw r.error;
+      return r.data;
+    },
     async status(st) {
       const r = await s.from('dispositivos').update({ estado: st, visto_em: new Date().toISOString() }).eq('id', dispositivoId);
       if (r.error) throw r.error;
@@ -609,6 +625,9 @@ function dadosSupabase(sessao, dispositivoId) {
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dispositivos', filter: 'id=eq.' + dispositivoId }, m => {
           if (m.new && m.new.revogado_em && ouvintes.revogado) ouvintes.revogado();
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'destaques' }, () => {
+          ouvintes.destaques && ouvintes.destaques();
+        })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'livros', filter: 'user_id=eq.' + uid }, () => {
           ouvintes.livros && ouvintes.livros();
         })
@@ -622,32 +641,6 @@ function dadosSupabase(sessao, dispositivoId) {
       try { localStorage.removeItem('leitor-tv-dispositivo'); } catch (e) { /* ignora */ }
     }
   };
-}
-
-// Cópia local do arquivo só para abrir mais rápido; a fonte de verdade é o servidor.
-function abrirIdb() {
-  return new Promise(res => {
-    try {
-      const r = indexedDB.open('leitor-tv-cache', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('arquivos');
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => res(null);
-    } catch (e) { res(null); }
-  });
-}
-async function lerCache(id, tamanho) {
-  const db = await abrirIdb(); if (!db) return null;
-  return new Promise(res => {
-    try {
-      const q = db.transaction('arquivos').objectStore('arquivos').get(id);
-      q.onsuccess = () => { const v = q.result; res(v && v.tamanho === tamanho ? v.buf : null); };
-      q.onerror = () => res(null);
-    } catch (e) { res(null); }
-  });
-}
-async function gravarCache(id, tamanho, buf) {
-  const db = await abrirIdb(); if (!db) return;
-  try { db.transaction('arquivos', 'readwrite').objectStore('arquivos').put({ tamanho, buf }, id); } catch (e) { /* cache é opcional */ }
 }
 
 // ---------------- Dados: modo de teste (só no computador, com ?teste=1) ----------------
@@ -666,6 +659,7 @@ function dadosTeste() {
     async salvarLocais(id, j) { guardarLocal('teste-locais-' + id, j); },
     async estado(id) { return lerLocal('teste-estado-' + id); },
     async salvarEstado(id, e) { if (window.__falharSalvar) throw new Error('falha simulada'); guardarLocal('teste-estado-' + id, e); },
+    async destaques(id) { return lerLocal('teste-destaques-' + id) || []; },
     async status() {},
     ouvir() {},
     async desconectar() {},
@@ -769,6 +763,7 @@ async function iniciarSessao(sessao, dispositivoId) {
       est.prefs = n; guardarLocal('leitor-prefs', est.prefs); aplicarAparencia(); renderAjuste();
     },
     comando: executarComando,
+    destaques: recarregarDestaques,
     revogado: async () => { await supa().auth.signOut({ scope: 'local' }); try { localStorage.removeItem('leitor-tv-dispositivo'); } catch (e) { /* ignora */ } location.reload(); },
     livros: () => { if (est.tela === 't-biblioteca') carregarBiblioteca(true); },
     conexao: st => {
@@ -804,7 +799,7 @@ async function iniciar() {
         for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
         await est.dados.adicionar(u.buffer, id); await carregarBiblioteca();
       },
-      est, leitor, abrirLivro, irBiblioteca
+      est, leitor, abrirLivro, irBiblioteca, recarregarDestaques
     };
     await comecar();
     return;

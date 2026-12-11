@@ -1,9 +1,10 @@
 // Aplicação do iPhone: conta, livros, controle da TV e aparência.
 import {
   AJUSTES, normalizarPrefs, mudarAjuste, valorAjuste, configurado, supa, funcaoPareamento,
-  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro
+  validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache
 } from './comum.js';
-import { extrairDados } from './leitor.js';
+import { extrairDados, CORES_DESTAQUE } from './leitor.js';
+import { criarTrecho } from './trecho.js';
 
 const $ = id => document.getElementById(id);
 const MODO_TESTE = /[?&]teste=1/.test(location.search);
@@ -89,7 +90,7 @@ async function carregarTvs() {
 }
 
 async function carregarLivros() {
-  const r = await supa().from('livros').select('id,titulo,autor,capa_path,tamanho,criado_em,toc,estado_leitura(percentual,capitulo,atualizado_em)').order('criado_em', { ascending: false });
+  const r = await supa().from('livros').select('id,titulo,autor,capa_path,arquivo_path,tamanho,criado_em,toc,estado_leitura(percentual,capitulo,atualizado_em)').order('criado_em', { ascending: false });
   if (r.error) throw r.error;
   const capas = r.data.filter(l => l.capa_path).map(l => l.capa_path);
   const urls = {};
@@ -141,6 +142,7 @@ function renderTvs() {
   $('st-rotulo').textContent = tv ? (online(tv) ? 'Na TV agora' : 'Última vez na TV') : 'Nenhuma TV conectada';
   $('st-titulo').textContent = tv ? (s.titulo || (s.tela === 'biblioteca' ? 'Biblioteca' : '—')) : 'Conecte uma TV na aba TV';
   $('st-detalhe').textContent = [s.capitulo, s.percentual != null ? pct(s.percentual) : ''].filter(Boolean).join(' · ');
+  sincronizarTrecho(tv && online(tv) ? s : (tv ? s : {}));
   const lista = $('tv-lista'); lista.innerHTML = '';
   $('tv-vazia').hidden = est.tvs.length > 0;
   est.tvs.forEach(t => {
@@ -224,11 +226,46 @@ async function removerLivro(l) {
 
 // ---------------- Importação ----------------
 $('l-arquivo').addEventListener('change', e => {
-  const f = e.target.files && e.target.files[0];
+  const fs = Array.prototype.slice.call(e.target.files || []);
   e.target.value = '';
-  if (f) importar(f);
+  importarVarios(fs);
 });
-$('l-tentar').addEventListener('click', () => { if (est.ultimoArquivo) importar(est.ultimoArquivo); });
+
+// Vários arquivos, um de cada vez (no notebook dá para escolher ou arrastar vários).
+let importando = false;
+async function importarVarios(arquivos) {
+  if (!arquivos.length) return;
+  if (importando) { msg('l-msg', 'Aguarde terminar a importação em andamento.', true); return; }
+  importando = true;
+  const falhas = [];
+  try {
+    for (let i = 0; i < arquivos.length; i++) {
+      const ok = await importar(arquivos[i], arquivos.length > 1 ? '(' + (i + 1) + ' de ' + arquivos.length + ') ' : '');
+      if (!ok) falhas.push(arquivos[i].name + ': ' + $('l-msg').textContent);
+    }
+  } finally { importando = false; }
+  if (arquivos.length > 1) {
+    const certos = arquivos.length - falhas.length;
+    msg('l-msg', certos + ' de ' + arquivos.length + ' livros importados.' + (falhas.length ? ' Não importados — ' + falhas.join(' · ') : ''), falhas.length > 0);
+  }
+}
+
+// Arrastar e soltar arquivos na página (notebook).
+let arrastoT = null;
+document.addEventListener('dragover', e => {
+  if ($('p-app').hidden) return;
+  e.preventDefault();
+  document.body.classList.add('arrastando');
+  clearTimeout(arrastoT); arrastoT = setTimeout(() => document.body.classList.remove('arrastando'), 300);
+});
+document.addEventListener('drop', e => {
+  if ($('p-app').hidden) return;
+  e.preventDefault();
+  document.body.classList.remove('arrastando');
+  const fs = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+  if (fs.length) { abrirAba('a-livros'); importarVarios(fs); }
+});
+$('l-tentar').addEventListener('click', () => { if (est.ultimoArquivo) importarVarios([est.ultimoArquivo]); });
 
 function uuid() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -238,29 +275,30 @@ function uuid() {
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
 }
 
-async function importar(arquivo) {
+async function importar(arquivo, prefixo) {
+  prefixo = prefixo || '';
   est.ultimoArquivo = arquivo;
   $('l-tentar').hidden = true;
-  if (arquivo.size > 50 * 1024 * 1024) { msg('l-msg', 'O arquivo é grande demais (limite de 50 MB).', true); return; }
-  msg('l-msg', 'Verificando o arquivo…');
+  if (arquivo.size > 50 * 1024 * 1024) { msg('l-msg', 'O arquivo é grande demais (limite de 50 MB).', true); return false; }
+  msg('l-msg', prefixo + 'Verificando “' + arquivo.name + '”…');
   let buffer;
-  try { buffer = await arquivo.arrayBuffer(); } catch (e) { msg('l-msg', 'Não foi possível ler o arquivo.', true); return; }
+  try { buffer = await arquivo.arrayBuffer(); } catch (e) { msg('l-msg', 'Não foi possível ler o arquivo.', true); return false; }
   const v = await validarEpub(buffer, arquivo.name);
-  if (!v.ok) { msg('l-msg', v.erro, true); est.ultimoArquivo = null; return; }
-  msg('l-msg', 'Lendo título, capa e capítulos…');
+  if (!v.ok) { msg('l-msg', v.erro, true); est.ultimoArquivo = null; return false; }
+  msg('l-msg', prefixo + 'Lendo título, capa e capítulos…');
   let d;
   try { d = await extrairDados(buffer.slice(0)); } catch (e) {
-    msg('l-msg', 'O EPUB tem um problema interno e não pôde ser lido.', true); est.ultimoArquivo = null; return;
+    msg('l-msg', 'O EPUB tem um problema interno e não pôde ser lido.', true); est.ultimoArquivo = null; return false;
   }
   const titulo = d.titulo || arquivo.name.replace(/\.epub$/i, '');
   const dup = est.livros.find(l => l.titulo === titulo && l.tamanho === arquivo.size);
-  if (dup) { msg('l-msg', '“' + titulo + '” já está na sua biblioteca.', true); return; }
-  if (MODO_TESTE) { window.__importado = { titulo, autor: d.autor, capa: !!d.capa, capitulos: achatarIndice(d.toc).length, locais: !!d.locais }; msg('l-msg', 'Modo de teste: “' + titulo + '” lido com sucesso (não enviado).'); return; }
+  if (dup) { msg('l-msg', '“' + titulo + '” já está na sua biblioteca.', true); return false; }
+  if (MODO_TESTE) { window.__importado = (window.__importado || []).concat([{ titulo, autor: d.autor, capa: !!d.capa, capitulos: achatarIndice(d.toc).length, locais: !!d.locais }]); msg('l-msg', 'Modo de teste: “' + titulo + '” lido com sucesso (não enviado).'); return true; }
   const id = uuid();
   const s = supa();
   const pasta = uid() + '/' + id + '/';
   try {
-    msg('l-msg', 'Enviando “' + titulo + '”…');
+    msg('l-msg', prefixo + 'Enviando “' + titulo + '”…');
     const up = await s.storage.from('livros').upload(pasta + 'livro.epub', new Blob([buffer], { type: 'application/epub+zip' }), { contentType: 'application/epub+zip', upsert: true });
     if (up.error) throw up.error;
     let capaPath = null;
@@ -276,10 +314,12 @@ async function importar(arquivo) {
     if (ins.error) throw ins.error;
     msg('l-msg', '“' + titulo + '” importado. Toque em “Abrir na TV”.');
     est.ultimoArquivo = null;
-    await carregarLivros();
+    await carregarLivros().catch(() => {});
+    return true;
   } catch (e) {
     msg('l-msg', 'Falha ao enviar: ' + traduzirErro(e), true);
     $('l-tentar').hidden = false;
+    return false;
   }
 }
 
@@ -290,10 +330,11 @@ function renderIndice() {
   const lista = $('i-lista'); lista.innerHTML = '';
   const livro = est.livros.find(l => l.id === s.livro_id);
   if (!tv) { $('i-titulo').textContent = 'Índice'; $('i-msg').textContent = 'Conecte uma TV para usar o índice.'; return; }
-  if (!livro || s.tela !== 'leitura') { $('i-titulo').textContent = 'Índice'; $('i-msg').textContent = 'Abra um livro na TV para ver o índice aqui.'; return; }
+  if (!livro || s.tela !== 'leitura') { $('i-titulo').textContent = 'Índice'; $('i-msg').textContent = 'Abra um livro na TV para ver o índice aqui.'; $('d-titulo').hidden = true; $('d-lista').innerHTML = ''; return; }
   $('i-titulo').textContent = livro.titulo;
   const toc = livro.toc || [];
   $('i-msg').textContent = toc.length ? '' : 'Este livro não tem índice.';
+  renderDestaques();
   toc.forEach(it => {
     const b = el('button', { type: 'button', classe: it.rotulo === s.capitulo ? 'atual' : '', texto: it.rotulo });
     b.style.paddingLeft = (4 + it.nivel * 20) + 'px';
@@ -302,11 +343,189 @@ function renderIndice() {
   });
 }
 
+// ---------------- Trecho da TV, destaques e anotações ----------------
+const trecho = criarTrecho($('trecho'));
+let trechoCfi = null, abrindoTrecho = null;
+est.destaques = [];
+
+async function arquivoDoLivro(l) {
+  const c = await lerCache(l.id, l.tamanho);
+  if (c) return c;
+  const r = await supa().storage.from('livros').download(l.arquivo_path);
+  if (r.error) throw r.error;
+  const buf = await r.data.arrayBuffer();
+  gravarCache(l.id, l.tamanho, buf);
+  return buf;
+}
+
+async function sincronizarTrecho(s) {
+  const lendo = s && s.tela === 'leitura' && s.livro_id;
+  $('trecho-vazio').hidden = !!lendo;
+  if (!lendo) { if (trecho.livroAtual()) { trecho.fechar(); trechoCfi = null; } return; }
+  if (trecho.livroAtual() !== s.livro_id) {
+    if (abrindoTrecho === s.livro_id) return;
+    const l = est.livros.find(x => x.id === s.livro_id);
+    if (!l) return;
+    abrindoTrecho = s.livro_id;
+    $('trecho-vazio').hidden = false;
+    $('trecho-vazio').textContent = 'Carregando o trecho…';
+    try {
+      const buf = MODO_TESTE ? window.__teste.buffers[l.id] : await arquivoDoLivro(l);
+      await trecho.abrir(l.id, buf.slice(0), est.prefs);
+      await carregarDestaques(l.id);
+      $('trecho-vazio').hidden = true;
+      trechoCfi = null;
+    } catch (e) {
+      $('trecho-vazio').textContent = 'Não foi possível carregar o trecho. ' + traduzirErro(e);
+      abrindoTrecho = null;
+      return;
+    }
+    abrindoTrecho = null;
+  }
+  if (s.cfi && s.cfi !== trechoCfi) { trechoCfi = s.cfi; trecho.seguir(s.cfi, s.cfi_fim); }
+}
+
+$('trecho-seguir').addEventListener('click', () => {
+  const pausar = !trecho.pausado();
+  trecho.pausar(pausar);
+  $('trecho-seguir').setAttribute('aria-pressed', String(!pausar));
+  $('trecho-seguir').textContent = pausar ? 'Voltar ao trecho da TV' : 'Seguindo a TV';
+});
+
+const dadosDestaques = {
+  async listar(livroId) {
+    if (MODO_TESTE) return (window.__teste.destaques || []).filter(d => d.livro_id === livroId);
+    const r = await supa().from('destaques').select('id,livro_id,cfi,texto,nota,cor,criado_em').eq('livro_id', livroId).order('criado_em');
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  async criar(d) {
+    if (MODO_TESTE) { const n = Object.assign({ id: 't' + Date.now() }, d); window.__teste.destaques.push(n); return n; }
+    const r = await supa().from('destaques').insert(Object.assign({ user_id: uid() }, d)).select('id,livro_id,cfi,texto,nota,cor,criado_em').single();
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  async atualizar(id, campos) {
+    if (MODO_TESTE) { Object.assign(window.__teste.destaques.find(d => d.id === id), campos); return; }
+    const r = await supa().from('destaques').update(Object.assign({ atualizado_em: new Date().toISOString() }, campos)).eq('id', id);
+    if (r.error) throw r.error;
+  },
+  async remover(id) {
+    if (MODO_TESTE) { window.__teste.destaques = window.__teste.destaques.filter(d => d.id !== id); return; }
+    const r = await supa().from('destaques').delete().eq('id', id);
+    if (r.error) throw r.error;
+  }
+};
+
+async function carregarDestaques(livroId) {
+  try {
+    est.destaques = await dadosDestaques.listar(livroId);
+    trecho.definirDestaques(est.destaques);
+    if (!$('a-indice').hidden) renderDestaques();
+  } catch (e) { msg('c-msg', 'Não foi possível carregar os destaques. ' + traduzirErro(e), true); }
+}
+
+let selecaoAtual = null;
+trecho.on('selecao', sel => {
+  selecaoAtual = sel;
+  $('sel-texto').textContent = '“' + sel.texto + '”';
+  $('barra-selecao').hidden = false;
+});
+function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); }
+$('sel-cancelar').addEventListener('click', fecharSelecao);
+document.querySelectorAll('#barra-selecao .cor').forEach(b => b.addEventListener('click', () => {
+  if (selecaoAtual) salvarNovo(b.getAttribute('data-cor'), null);
+}));
+$('sel-nota').addEventListener('click', () => {
+  if (!selecaoAtual) return;
+  abrirNota({ cfi: selecaoAtual.cfi, texto: selecaoAtual.texto, cor: 'amarelo', nota: '' }, true);
+});
+
+async function salvarNovo(cor, nota) {
+  const livroId = trecho.livroAtual();
+  if (!selecaoAtual || !livroId) return false;
+  const d = { livro_id: livroId, cfi: selecaoAtual.cfi, texto: selecaoAtual.texto.slice(0, 2000), cor, nota: nota || null };
+  try {
+    const n = await dadosDestaques.criar(d);
+    est.destaques.push(n);
+    trecho.definirDestaques(est.destaques);
+    fecharSelecao();
+    msg('c-msg', nota ? 'Anotação salva. O destaque aparece na TV.' : 'Destaque salvo. Ele aparece na TV.');
+    return true;
+  } catch (e) {
+    msg('c-msg', 'Não foi possível salvar o destaque. ' + traduzirErro(e) + ' Tente de novo.', true);
+    return false;
+  }
+}
+
+let notaAtual = null;
+function abrirNota(d, novo) {
+  notaAtual = Object.assign({ novo: !!novo }, d);
+  $('nota-titulo').textContent = '“' + (d.texto || '') + '”';
+  $('nota-texto').value = d.nota || '';
+  $('nota-remover').hidden = !!novo;
+  msg('nota-erro', '');
+  marcarCor(d.cor || 'amarelo');
+  $('nota').hidden = false;
+  setTimeout(() => $('nota-texto').focus(), 50);
+}
+function marcarCor(cor) {
+  notaAtual.cor = cor;
+  document.querySelectorAll('#nota-cores .cor').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-cor') === cor)));
+}
+document.querySelectorAll('#nota-cores .cor').forEach(b => b.addEventListener('click', () => marcarCor(b.getAttribute('data-cor'))));
+$('nota-cancelar').addEventListener('click', () => { $('nota').hidden = true; notaAtual = null; });
+$('nota-salvar').addEventListener('click', async () => {
+  if (!notaAtual) return;
+  const nota = $('nota-texto').value.trim();
+  if (notaAtual.novo) {
+    if (await salvarNovo(notaAtual.cor, nota)) { $('nota').hidden = true; notaAtual = null; }
+    else msg('nota-erro', 'Não foi possível salvar. Tente de novo.', true);
+    return;
+  }
+  try {
+    await dadosDestaques.atualizar(notaAtual.id, { nota: nota || null, cor: notaAtual.cor });
+    const d = est.destaques.find(x => x.id === notaAtual.id);
+    if (d) { d.nota = nota || null; d.cor = notaAtual.cor; }
+    trecho.definirDestaques(est.destaques);
+    renderDestaques();
+    $('nota').hidden = true; notaAtual = null;
+  } catch (e) { msg('nota-erro', 'Não foi possível salvar. ' + traduzirErro(e), true); }
+});
+$('nota-remover').addEventListener('click', async () => {
+  if (!notaAtual) return;
+  try {
+    await dadosDestaques.remover(notaAtual.id);
+    est.destaques = est.destaques.filter(x => x.id !== notaAtual.id);
+    trecho.definirDestaques(est.destaques);
+    renderDestaques();
+    $('nota').hidden = true; notaAtual = null;
+  } catch (e) { msg('nota-erro', 'Não foi possível remover. ' + traduzirErro(e), true); }
+});
+trecho.on('toque', d => abrirNota(est.destaques.find(x => x.id === d.id) || d, false));
+
+function renderDestaques() {
+  const lista = $('d-lista'); lista.innerHTML = '';
+  const livroId = trecho.livroAtual();
+  const itens = livroId ? est.destaques.filter(d => d.livro_id === livroId) : [];
+  $('d-titulo').hidden = !itens.length;
+  itens.forEach(d => {
+    const q = el('blockquote', { texto: d.texto || '' });
+    q.style.setProperty('--c', CORES_DESTAQUE[d.cor] || CORES_DESTAQUE.amarelo);
+    const ver = el('button', { classe: 'btn mini', type: 'button', texto: 'Ver na TV' });
+    ver.addEventListener('click', () => enviar('ir', { href: d.cfi }, 'i-msg'));
+    const editar = el('button', { classe: 'btn mini', type: 'button', texto: d.nota ? 'Editar nota' : 'Anotar' });
+    editar.addEventListener('click', () => abrirNota(d, false));
+    lista.appendChild(el('li', null, [q, d.nota ? el('p', { classe: 'n', texto: d.nota }) : null, el('div', { classe: 'acoes' }, [ver, editar])]));
+  });
+}
+
 // ---------------- Aparência ----------------
 let prefsT = null, mudancaLocal = 0;
 function definirPrefs(p) {
   mudancaLocal = Date.now();
   est.prefs = normalizarPrefs(p);
+  trecho.definirPrefs(est.prefs);
   renderAparencia();
   clearTimeout(prefsT);
   prefsT = setTimeout(salvarPrefs, 350);
@@ -331,6 +550,9 @@ function renderAparencia() {
       el('div', { classe: 'passos' }, [menos, el('span', { classe: 'val', texto: valorAjuste(est.prefs, def) }), mais])
     ]));
   });
+  const rolagem = est.prefs.modo !== 'paginas';
+  $('c-ant').innerHTML = rolagem ? '<span aria-hidden="true">▲</span> Subir' : '<span aria-hidden="true">‹</span> Anterior';
+  $('c-prox').innerHTML = rolagem ? 'Descer <span aria-hidden="true">▼</span>' : 'Próxima <span aria-hidden="true">›</span>';
   $('ap-progresso').textContent = est.prefs.progresso ? 'Visível' : 'Oculto';
   $('ap-pausa').textContent = est.prefs.pausa ? 'A cada ' + est.prefs.pausa + ' min' : 'Desligado';
 }
@@ -353,7 +575,7 @@ function ouvir() {
       if (!$('a-indice').hidden) renderIndice();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'preferencias', filter: 'user_id=eq.' + uid() }, m => {
-      if (m.new && m.new.dados && !prefsT && Date.now() - mudancaLocal > 3000) { est.prefs = normalizarPrefs(m.new.dados); renderAparencia(); }
+      if (m.new && m.new.dados && !prefsT && Date.now() - mudancaLocal > 3000) { est.prefs = normalizarPrefs(m.new.dados); renderAparencia(); trecho.definirPrefs(est.prefs); }
     })
     .subscribe(st => {
       if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') msg('c-msg', 'Conexão em tempo real instável; os comandos continuam funcionando.', true);
@@ -377,7 +599,8 @@ async function entrar(sessao) {
     abrirAba('a-tv');
     $('tv-codigo').value = codigoUrl;
     conectarTv(codigoUrl);
-  } else if (!est.tvs.length) abrirAba('a-tv');
+  } else if (location.hash === '#livros') abrirAba('a-livros');
+  else if (!est.tvs.length) abrirAba('a-tv');
 }
 
 async function iniciar() {
@@ -386,7 +609,19 @@ async function iniciar() {
     est.sessao = { user: { id: 'teste', email: 'teste@exemplo.com' } };
     mostrarPagina('p-app');
     $('conta-email').textContent = 'Modo de teste (sem servidor)';
-    est.livros = []; renderLivros(); renderTvs();
+    est.livros = []; renderLivros();
+    window.__teste = {
+      buffers: {}, destaques: [], est, trecho,
+      async livro(b64, id) {
+        const bin = atob(b64); const u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        this.buffers[id] = u.buffer;
+        est.livros.push({ id, titulo: 'Livro de teste', toc: [], tamanho: u.length });
+        renderLivros();
+      },
+      tv(estado) { est.tvs = [{ id: 'tv', nome: 'TV LG', visto_em: new Date().toISOString(), estado }]; est.alvo = 'tv'; renderTvs(); }
+    };
+    renderTvs();
     return;
   }
   if (!configurado()) {

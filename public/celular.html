@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Leitor">
 <meta name="theme-color" content="#f1e8d6">
-<title>Leitor — controle</title>
+<title>Leitor — controle e livros</title>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="celular.css">
 <script src="config.js"></script>
@@ -40,19 +40,28 @@
       <h2 id="st-titulo">—</h2>
       <p id="st-detalhe" class="suave"></p>
     </div>
+    <div class="trecho-moldura">
+      <div id="trecho" class="trecho" aria-label="Trecho que está na TV"></div>
+      <p id="trecho-vazio" class="trecho-vazio suave">Abra um livro na TV para ver aqui o mesmo trecho.</p>
+    </div>
+    <div class="trecho-barra">
+      <span class="suave pequeno" id="trecho-dica">Selecione palavras para destacar ou anotar.</span>
+      <button class="btn mini" id="trecho-seguir" type="button" aria-pressed="true">Seguindo a TV</button>
+    </div>
     <div class="paginar">
-      <button class="btn grande" id="c-ant" type="button" aria-label="Página anterior"><span aria-hidden="true">‹</span> Anterior</button>
-      <button class="btn grande primario" id="c-prox" type="button" aria-label="Próxima página">Próxima <span aria-hidden="true">›</span></button>
+      <button class="btn medio" id="c-ant" type="button" aria-label="Voltar o texto"><span aria-hidden="true">▲</span> Subir</button>
+      <button class="btn medio primario" id="c-prox" type="button" aria-label="Avançar o texto">Descer <span aria-hidden="true">▼</span></button>
     </div>
     <button class="btn" id="c-bib" type="button">Mostrar a biblioteca na TV</button>
     <p id="c-msg" class="msg" role="status"></p>
   </section>
 
   <section id="a-livros" class="aba" hidden>
-    <label class="btn primario importar">Importar EPUB<input id="l-arquivo" type="file" accept=".epub,application/epub+zip" hidden></label>
+    <label class="btn primario importar">Importar EPUB<input id="l-arquivo" type="file" accept=".epub,application/epub+zip" multiple hidden></label>
     <p id="l-msg" class="msg" role="status"></p>
     <button class="btn" id="l-tentar" type="button" hidden>Tentar novamente</button>
     <ul id="l-lista" class="lista-livros"></ul>
+    <p class="suave pequeno so-computador">No notebook, você também pode arrastar vários arquivos EPUB para esta página.</p>
     <p id="l-vazia" class="suave" hidden>Nenhum livro ainda. Toque em “Importar EPUB” e escolha um arquivo em Arquivos (por exemplo, uma cópia exportada do app Livros).</p>
   </section>
 
@@ -60,6 +69,8 @@
     <h2 id="i-titulo">Índice</h2>
     <p id="i-msg" class="suave"></p>
     <ul id="i-lista" class="lista-indice"></ul>
+    <h2 id="d-titulo" hidden>Destaques e anotações</h2>
+    <ul id="d-lista" class="lista-destaques"></ul>
   </section>
 
   <section id="a-aparencia" class="aba" hidden>
@@ -100,6 +111,37 @@
     <button data-aba="a-tv" type="button">TV</button>
   </nav>
 </main>
+
+<div id="barra-selecao" class="barra-selecao" hidden>
+  <p class="sel-texto" id="sel-texto"></p>
+  <div class="sel-acoes">
+    <button type="button" class="cor" data-cor="amarelo" aria-label="Destacar em amarelo"></button>
+    <button type="button" class="cor" data-cor="verde" aria-label="Destacar em verde"></button>
+    <button type="button" class="cor" data-cor="azul" aria-label="Destacar em azul"></button>
+    <button type="button" class="cor" data-cor="rosa" aria-label="Destacar em rosa"></button>
+    <button type="button" class="btn mini" id="sel-nota">Anotar</button>
+    <button type="button" class="btn mini texto" id="sel-cancelar">Cancelar</button>
+  </div>
+</div>
+
+<div id="nota" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="nota-titulo">
+  <div class="modal-caixa">
+    <p id="nota-titulo" class="nota-trecho"></p>
+    <div class="cores" id="nota-cores">
+      <button type="button" class="cor" data-cor="amarelo" aria-label="Amarelo"></button>
+      <button type="button" class="cor" data-cor="verde" aria-label="Verde"></button>
+      <button type="button" class="cor" data-cor="azul" aria-label="Azul"></button>
+      <button type="button" class="cor" data-cor="rosa" aria-label="Rosa"></button>
+    </div>
+    <textarea id="nota-texto" rows="4" placeholder="Sua anotação (opcional)" aria-label="Anotação"></textarea>
+    <p id="nota-erro" class="erro" role="alert"></p>
+    <div class="modal-botoes tres">
+      <button class="btn" id="nota-remover" type="button">Remover</button>
+      <button class="btn" id="nota-cancelar" type="button">Cancelar</button>
+      <button class="btn primario" id="nota-salvar" type="button">Salvar</button>
+    </div>
+  </div>
+</div>
 
 <div id="confirmar" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="cf-texto">
   <div class="modal-caixa">

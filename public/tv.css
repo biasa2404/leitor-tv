@@ -54,6 +54,8 @@ body.tv{overflow:hidden;font-size:1rem;line-height:1.45}
 /* Leitura */
 #moldura{position:absolute;inset:0;display:flex;justify-content:center}
 #livro{height:100%;overflow:hidden}
+#livro .epub-container{scrollbar-width:none;overscroll-behavior:contain}
+#livro .epub-container::-webkit-scrollbar{display:none}
 #rodape{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:2rem;color:var(--suave);font-size:.95rem;opacity:.85}
 #rodape span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r-barra{position:absolute;left:0;right:0;bottom:-.7rem;height:.15rem;background:var(--linha)}
@@ -94,3 +96,5 @@ body.ponteiro .seta,body.ponteiro .menu-flutuante{opacity:.92;pointer-events:aut
 .aviso{position:fixed;z-index:20;left:50%;bottom:6vh;transform:translateX(-50%);background:var(--painel);border:.12rem solid var(--linha);border-radius:.8rem;padding:.9rem 1.4rem;display:flex;gap:1.4rem;align-items:center;font-size:1.15rem;box-shadow:0 .4rem 1.6rem rgba(0,0,0,.2);max-width:80vw}
 .aviso.erro{border-color:var(--erro)}
 .banner-teste{position:fixed;top:0;left:0;right:0;z-index:30;background:#5b3d12;color:#fff;font-size:.8rem;text-align:center;padding:.2rem}
+
+/* destaques com nota ganham um sublinhado discreto */

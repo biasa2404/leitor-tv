@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 export const CONFIG = window.LEITOR_CONFIG || {};
 
 export const PREF_PADRAO = {
+  modo: 'rolagem',        // rolagem | paginas
   tema: 'creme',          // claro | creme | grafite
   fonte: 'serifa',        // serifa | sem-serifa
   tamanho: 36,            // px na TV (base 1920x1080)
@@ -20,6 +21,7 @@ export const PREF_PADRAO = {
 
 // Definição dos controles de aparência (usada na TV e no celular).
 export const AJUSTES = [
+  { chave: 'modo', rotulo: 'Leitura', opcoes: [['rolagem', 'Rolagem'], ['paginas', 'Páginas']] },
   { chave: 'tema', rotulo: 'Tema', opcoes: [['claro', 'Claro'], ['creme', 'Creme'], ['grafite', 'Grafite']] },
   { chave: 'fonte', rotulo: 'Fonte', opcoes: [['serifa', 'Com serifa'], ['sem-serifa', 'Sem serifa']] },
   { chave: 'tamanho', rotulo: 'Tamanho', min: 20, max: 96, passo: 2, fmt: v => v + ' px' },
@@ -190,3 +192,30 @@ export function traduzirErro(e) {
   if (/Payload too large|exceeded the maximum/i.test(m)) return 'O arquivo é grande demais para enviar (limite de 50 MB).';
   return m || 'Algo deu errado.';
 }
+
+// Cópia local do arquivo só para abrir mais rápido; a fonte de verdade é o servidor.
+function abrirIdb() {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('leitor-tv-cache', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('arquivos');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+export async function lerCache(id, tamanho) {
+  const db = await abrirIdb(); if (!db) return null;
+  return new Promise(res => {
+    try {
+      const q = db.transaction('arquivos').objectStore('arquivos').get(id);
+      q.onsuccess = () => { const v = q.result; res(v && v.tamanho === tamanho ? v.buf : null); };
+      q.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+export async function gravarCache(id, tamanho, buf) {
+  const db = await abrirIdb(); if (!db) return;
+  try { db.transaction('arquivos', 'readwrite').objectStore('arquivos').put({ tamanho, buf }, id); } catch (e) { /* cache é opcional */ }
+}
+
