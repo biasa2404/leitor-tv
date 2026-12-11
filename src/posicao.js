@@ -29,7 +29,7 @@ export function cfiNoTopo(rend) {
 }
 
 // Rola o contêiner para que o trecho fique no alto. Devolve false se o capítulo ainda não está carregado.
-export function alinhar(rend, cfi, suave, folga) {
+export function alinhar(rend, cfi, suave, folga, limiar) {
   try {
     const c = rend.manager.container;
     const cr = c.getBoundingClientRect();
@@ -42,7 +42,7 @@ export function alinhar(rend, cfi, suave, folga) {
       if (!r) continue;
       const rr = r.getClientRects()[0] || r.getBoundingClientRect();
       const delta = Math.round(v.iframe.getBoundingClientRect().top + rr.top - cr.top) - (folga || 0);
-      if (Math.abs(delta) > 2) {
+      if (Math.abs(delta) > (limiar || 2)) {
         if (suave && c.scrollBy) c.scrollBy({ top: delta, behavior: 'smooth' });
         else c.scrollTop += delta;
       }

@@ -337,7 +337,7 @@ leitor.on('ponteiro', mostrarPonteiro);
 let rodaT = 0;
 function tratarRoda(e) {
   if (est.tela !== 't-leitura' || est.menu || est.ajuste) return;
-  if (leitor.modo() === 'rolagem') { verificarPausa(); return; } // a rolagem nativa cuida disso
+  if (leitor.modo() === 'rolagem') { est.seguindoCelularAte = 0; verificarPausa(); return; } // a rolagem nativa cuida disso
   if (Date.now() - rodaT < 350) return;
   rodaT = Date.now();
   paginar(e.deltaY > 0 ? 1 : -1);
@@ -350,6 +350,7 @@ $('b-menu').addEventListener('click', abrirMenu);
 
 function paginar(d) {
   if (!leitor.aberto()) return;
+  est.seguindoCelularAte = 0;
   if (d > 0) leitor.proxima(); else leitor.anterior();
   verificarPausa();
 }
@@ -498,6 +499,7 @@ leitor.on('local', l => {
 let enviarAoVivo = null, aoVivoT = null, aoVivoUlt = 0;
 function enviarPosicaoAoVivo() {
   if (!enviarAoVivo || !est.livro || !est.local) return;
+  if (Date.now() < (est.seguindoCelularAte || 0)) return; // quem conduz agora é o celular: não devolve a posição
   const mandar = () => {
     aoVivoUlt = Date.now();
     enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual });
@@ -679,6 +681,11 @@ function dadosTeste() {
     async estado(id) { return lerLocal('teste-estado-' + id); },
     async salvarEstado(id, e) { if (window.__falharSalvar) throw new Error('falha simulada'); guardarLocal('teste-estado-' + id, e); },
     async destaques(id) { return lerLocal('teste-destaques-' + id) || []; },
+    aoVivo(aoRolar) {
+      const bc = new BroadcastChannel('leitor-teste');
+      bc.onmessage = m => { if (m.data && m.data.evento === 'rolar') aoRolar(m.data.payload); };
+      return p => bc.postMessage({ evento: 'posicao', payload: p });
+    },
     async status() {},
     ouvir() {},
     async desconectar() {},
@@ -797,6 +804,7 @@ function ligarAoVivo() {
   if (!est.dados.aoVivo) return;
   enviarAoVivo = est.dados.aoVivo(p => {
     if (!est.livro || p.livro_id !== est.livro.id || est.tela !== 't-leitura' || est.menu || est.ajuste) return;
+    est.seguindoCelularAte = Date.now() + 2500;
     leitor.acompanhar(p.cfi);
   });
 }
@@ -831,6 +839,7 @@ async function iniciar() {
       est, leitor, abrirLivro, irBiblioteca, recarregarDestaques
     };
     await comecar();
+    ligarAoVivo();
     return;
   }
   if (!configurado()) {

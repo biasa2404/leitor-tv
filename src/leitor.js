@@ -256,7 +256,7 @@ export function criarLeitor(alvo) {
       if (!rend || !cfi) return;
       ancora = null;
       if (modo === 'rolagem') {
-        if (!alinhar(rend, cfi, false)) emFila(() => exibirEstavel(cfi));
+        if (!alinhar(rend, cfi, false, 0, 40)) emFila(() => exibirEstavel(cfi));
       } else {
         emFila(() => rend.display(cfi));
       }

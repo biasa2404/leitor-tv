@@ -663,19 +663,26 @@ $('ap-pausa').addEventListener('click', () => {
 let aoVivo = { tv: null, canal: null };
 function ligarAoVivo() {
   const tv = tvAlvo();
-  if (MODO_TESTE || !tv || aoVivo.tv === tv.id) return;
+  if (!tv || aoVivo.tv === tv.id) return;
+  if (MODO_TESTE) {
+    aoVivo.tv = tv.id;
+    const bc = new BroadcastChannel('leitor-teste');
+    bc.onmessage = m => { if (m.data && m.data.evento === 'posicao') receberPosicao(m.data.payload); };
+    aoVivo.canal = { send: x => bc.postMessage({ evento: 'rolar', payload: x.payload }) };
+    return;
+  }
   if (aoVivo.canal) { try { supa().removeChannel(aoVivo.canal); } catch (e) { /* ignora */ } }
   aoVivo.tv = tv.id;
   aoVivo.canal = supa().channel('leitor-' + tv.id, { config: { broadcast: { self: false } } })
-    .on('broadcast', { event: 'posicao' }, m => {
-      const p = m.payload || {};
-      if (p.livro_id && p.livro_id === trecho.livroAtual() && p.cfi) {
-        trechoCfi = p.cfi;
-        trecho.seguir(p.cfi, p.cfi_fim);
-        $('st-detalhe').textContent = [p.capitulo, p.percentual != null ? pct(p.percentual) : ''].filter(Boolean).join(' · ');
-      }
-    })
+    .on('broadcast', { event: 'posicao' }, m => receberPosicao(m.payload || {}))
     .subscribe();
+}
+function receberPosicao(p) {
+  if (p.livro_id && p.livro_id === trecho.livroAtual() && p.cfi) {
+    trechoCfi = p.cfi;
+    trecho.seguir(p.cfi, p.cfi_fim);
+    $('st-detalhe').textContent = [p.capitulo, p.percentual != null ? pct(p.percentual) : ''].filter(Boolean).join(' · ');
+  }
 }
 let rolarUlt = 0, rolarT = null, rolarCfi = null;
 trecho.on('rolou', cfi => {

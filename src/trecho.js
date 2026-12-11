@@ -10,15 +10,18 @@ export function criarTrecho(alvo) {
   let destaques = [];
   let ultimo = null;          // trecho mais recente da TV
   let selecao = null, pausado = false;
-  let tocouEm = 0;            // última vez que a pessoa rolou ou tocou no texto do celular
-  let programado = 0;         // rolagem feita pelo próprio app (não é a pessoa)
+  let liderAte = 0;           // enquanto a pessoa mexe no celular, ele conduz e ignora a posição da TV
+  let programado = 0;         // momento da última rolagem feita pelo próprio app
   const areas = new WeakMap();
   const ouvintes = {};
   const emitir = (nome, d) => (ouvintes[nome] || []).forEach(f => { try { f(d); } catch (e) { console.error(e); } });
 
   function css() {
     return cssConteudo(Object.assign({}, prefs, { tamanho: 18, entrelinha: 1.6, alinhamento: 'esquerda' }), 1) +
-      'body{padding:6px 36px 6px 16px !important;margin:0 !important;box-sizing:border-box !important}';
+      'body{padding:6px 36px 6px 16px !important;margin:0 !important;box-sizing:border-box !important}' +
+      // no celular a seleção precisa aparecer bem (é com ela que se marca o texto)
+      '*{-webkit-user-select:text !important;user-select:text !important;-webkit-touch-callout:default}' +
+      '::selection{background:rgba(64,128,220,.35) !important;color:inherit}';
   }
 
   function aplicarFundo() {
@@ -34,29 +37,34 @@ export function criarTrecho(alvo) {
     });
   }
 
-  function emRolagemDaPessoa() { return Date.now() - tocouEm < 1500; }
+  function pessoaMexendo() { liderAte = Date.now() + 2500; }
+  function conduzindo() { return Date.now() < liderAte; }
 
-  async function irAte(cfi, suave) {
+  // Segue a TV sem animação; ignora diferenças pequenas (as telas quebram as linhas em lugares diferentes).
+  async function irAte(cfi, forcar) {
     if (!rend || !cfi) return;
+    if (!forcar && conduzindo()) return;
     programado = Date.now();
-    if (!alinhar(rend, cfi, suave, 4)) {
+    if (!alinhar(rend, cfi, false, 4, forcar ? 2 : 60)) {
       try { await rend.display(cfi); } catch (e) { return; }
       await new Promise(r => setTimeout(r, 120));
+      if (!forcar && conduzindo()) return;
       programado = Date.now();
-      alinhar(rend, cfi, false, 4);
+      alinhar(rend, cfi, false, 4, 2);
     }
   }
 
   let rolT = null;
   function aoRolar() {
-    if (Date.now() - programado < 700) return; // foi o app que rolou
-    tocouEm = Date.now();
+    if (Date.now() - programado < 160) return; // foi o app que rolou
+    pessoaMexendo();
     if (pausado || selecao) return;
-    clearTimeout(rolT);
+    if (rolT) return;
     rolT = setTimeout(() => {
+      rolT = null;
       const t = cfiNoTopo(rend);
       if (t) emitir('rolou', t.cfi);
-    }, 120);
+    }, 150);
   }
 
   return {
@@ -77,7 +85,9 @@ export function criarTrecho(alvo) {
           const id = destaqueEm(areas.get(contents.document) || [], e.clientX, e.clientY);
           if (id) emitir('toque', { id });
         });
-        contents.document.addEventListener('touchstart', () => { tocouEm = Date.now(); }, { passive: true });
+        contents.document.addEventListener('touchstart', pessoaMexendo, { passive: true });
+        contents.document.addEventListener('touchmove', pessoaMexendo, { passive: true });
+        contents.document.addEventListener('wheel', pessoaMexendo, { passive: true });
         setTimeout(redesenhar, 60);
         if (contents.document.fonts && contents.document.fonts.ready) contents.document.fonts.ready.then(() => setTimeout(redesenhar, 60));
       });
@@ -90,20 +100,19 @@ export function criarTrecho(alvo) {
       rend.on('rendered', () => setTimeout(redesenhar, 60));
       await rend.display(ultimo && ultimo.inicio ? ultimo.inicio : undefined);
       rend.manager.container.addEventListener('scroll', aoRolar, { passive: true });
-      rend.manager.container.addEventListener('touchstart', () => { tocouEm = Date.now(); }, { passive: true });
-      rend.manager.container.addEventListener('wheel', () => { tocouEm = Date.now(); }, { passive: true });
-      if (ultimo) irAte(ultimo.inicio, false);
+      ['touchstart', 'touchmove', 'wheel'].forEach(ev => rend.manager.container.addEventListener(ev, pessoaMexendo, { passive: true }));
+      if (ultimo) irAte(ultimo.inicio, true);
     },
 
     // A TV mudou de trecho: acompanha, a menos que a pessoa esteja rolando ou selecionando no celular.
     seguir(inicio, fim) {
       if (!inicio) return;
       ultimo = { inicio, fim };
-      if (pausado || selecao || emRolagemDaPessoa()) return;
-      irAte(inicio, true);
+      if (pausado || selecao || conduzindo()) return;
+      irAte(inicio, false);
     },
 
-    pausar(v) { pausado = !!v; if (!pausado && ultimo) irAte(ultimo.inicio, false); },
+    pausar(v) { pausado = !!v; if (!pausado && ultimo) { liderAte = 0; irAte(ultimo.inicio, true); } },
     pausado: () => pausado,
 
     limparSelecao() {
@@ -117,7 +126,8 @@ export function criarTrecho(alvo) {
       aplicarFundo();
       if (rend) { rend.getContents().forEach(c => c.addStylesheetCss(css(), 'leitor-cel')); setTimeout(redesenhar, 80); }
     },
-    irPara(cfi) { return irAte(cfi, false); },
+    irPara(cfi) { return irAte(cfi, true); },
+    conduzindo,
 
     fechar() {
       if (rend) { try { rend.destroy(); } catch (e) { /* ignora */ } }
