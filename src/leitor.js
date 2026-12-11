@@ -2,7 +2,7 @@
 import ePub from 'epubjs';
 import { TEMAS, FONTES } from './comum.js';
 import { desenharMarcas } from './marcas.js';
-import { cfiNoTopo as topoDe, alinhar } from './posicao.js';
+import { cfiNoTopo as topoDe, alinhar, deltaPara, criarAnimador } from './posicao.js';
 
 function urlFonte(nome) {
   return new URL('fontes/' + nome, document.baseURI).href;
@@ -52,7 +52,25 @@ export function criarLeitor(alvo) {
   let livro = null, rend = null, prefs = null, dims = null, escala = 1;
   let localAtual = null, mapaCapitulos = {}, indice = [];
   let ancora = null, ajustando = false, modo = 'rolagem';
-  let destaques = [], assinatura = '', gapAtual = 0; // trecho a manter na tela enquanto a aparência muda
+  let destaques = [], assinatura = '', gapAtual = 0;
+  const animador = criarAnimador(() => rend && rend.manager && rend.manager.container);
+  // Rolagem automática: roda na própria TV, sem depender da internet.
+  const auto = { ativo: false, lpm: 24, raf: null, ultimo: 0, resto: 0 };
+  function alturaLinha() { return prefs.tamanho * escala * prefs.entrelinha; }
+  function passoAuto(t) {
+    if (!auto.ativo || !rend || modo !== 'rolagem') { auto.raf = null; return; }
+    const c = rend.manager.container;
+    const dt = Math.min(100, t - (auto.ultimo || t)); auto.ultimo = t;
+    auto.resto += alturaLinha() * auto.lpm / 60000 * dt;
+    const inteiro = Math.floor(auto.resto);
+    if (inteiro >= 1) {
+      auto.resto -= inteiro;
+      const antes = c.scrollTop;
+      c.scrollTop = antes + inteiro;
+      if (c.scrollTop === antes && localAtual && localAtual.atEnd) { api.auto(false); emitir('auto', { ativo: false, lpm: auto.lpm, fim: true }); return; }
+    }
+    auto.raf = requestAnimationFrame(passoAuto);
+  } // trecho a manter na tela enquanto a aparência muda
   const ouvintes = {};
   let ocupado = Promise.resolve();
 
@@ -168,10 +186,7 @@ export function criarLeitor(alvo) {
   function rolar(direcao) {
     const c = rend && rend.manager && rend.manager.container;
     if (!c) return;
-    const suave = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const passo = Math.round(c.clientHeight * 0.8) * direcao;
-    if (c.scrollBy) c.scrollBy({ top: passo, behavior: suave ? 'smooth' : 'auto' });
-    else c.scrollTop += passo;
+    animador.rolarPor(Math.round(c.clientHeight * 0.8) * direcao);
   }
 
   async function fontesProntas() {
@@ -251,12 +266,21 @@ export function criarLeitor(alvo) {
     proxima() { ancora = null; if (modo === 'rolagem') { rolar(1); return Promise.resolve(); } return emFila(() => rend && rend.next()); },
     anterior() { ancora = null; if (modo === 'rolagem') { rolar(-1); return Promise.resolve(); } return emFila(() => rend && rend.prev()); },
     modo() { return modo; },
+    auto(ativo, lpm) {
+      if (lpm) auto.lpm = Math.max(4, Math.min(80, lpm));
+      if (ativo != null) auto.ativo = !!ativo && modo === 'rolagem';
+      if (auto.ativo && !auto.raf) { auto.ultimo = 0; auto.raf = requestAnimationFrame(passoAuto); }
+      return { ativo: auto.ativo, lpm: auto.lpm };
+    },
+    autoEstado() { return { ativo: auto.ativo, lpm: auto.lpm }; },
     // O celular rolou: leva o mesmo trecho para o alto da TV.
     acompanhar(cfi) {
       if (!rend || !cfi) return;
       ancora = null;
       if (modo === 'rolagem') {
-        if (!alinhar(rend, cfi, false, 0, 40)) emFila(() => exibirEstavel(cfi));
+        const d = deltaPara(rend, cfi, 0);
+        if (d == null) emFila(() => exibirEstavel(cfi));
+        else if (Math.abs(d) > 40) animador.rolarPor(d);
       } else {
         emFila(() => rend.display(cfi));
       }
@@ -301,6 +325,7 @@ export function criarLeitor(alvo) {
     aberto() { return !!rend; },
 
     fechar() {
+      auto.ativo = false; animador.parar();
       if (rend) { try { rend.destroy(); } catch (e) { /* ignora */ } }
       if (livro) { try { livro.destroy(); } catch (e) { /* ignora */ } }
       rend = null; livro = null; localAtual = null;

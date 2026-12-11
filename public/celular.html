@@ -45,14 +45,25 @@
       <p id="trecho-vazio" class="trecho-vazio suave">Abra um livro na TV para ver aqui o mesmo trecho.</p>
     </div>
     <div class="trecho-barra">
-      <span class="suave pequeno" id="trecho-dica"><strong>Para marcar:</strong> toque e segure uma palavra no texto acima e arraste as alças até o fim do trecho. As opções aparecem embaixo.</span>
-      <button class="btn mini" id="trecho-seguir" type="button" aria-pressed="true">Seguindo a TV</button>
+      <button class="btn mini primario" id="marcar" type="button" aria-pressed="false">✎ Marcar trecho</button>
+      <span class="suave pequeno" id="trecho-dica">Toque em “Marcar trecho” e depois na primeira e na última palavra.</span>
+    </div>
+    <div class="auto-barra">
+      <button class="btn mini" id="auto" type="button" aria-pressed="false">▶ Rolagem automática</button>
+      <div class="auto-vel">
+        <button class="btn mini" id="auto-menos" type="button" aria-label="Mais devagar">−</button>
+        <span id="auto-vel">24 linhas/min</span>
+        <button class="btn mini" id="auto-mais" type="button" aria-label="Mais rápido">+</button>
+      </div>
     </div>
     <div class="paginar">
       <button class="btn medio" id="c-ant" type="button" aria-label="Voltar o texto"><span aria-hidden="true">▲</span> Subir</button>
       <button class="btn medio primario" id="c-prox" type="button" aria-label="Avançar o texto">Descer <span aria-hidden="true">▼</span></button>
     </div>
-    <button class="btn" id="c-bib" type="button">Mostrar a biblioteca na TV</button>
+    <div class="linha-botoes">
+      <button class="btn mini" id="trecho-seguir" type="button" aria-pressed="true">Seguindo a TV</button>
+      <button class="btn mini" id="c-bib" type="button">Biblioteca na TV</button>
+    </div>
     <p id="c-msg" class="msg" role="status"></p>
   </section>
 

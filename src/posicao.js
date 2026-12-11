@@ -51,3 +51,50 @@ export function alinhar(rend, cfi, suave, folga, limiar) {
   } catch (e) { /* ignora */ }
   return false;
 }
+
+// Quanto falta rolar para o trecho ficar no alto (null se o capítulo não está carregado).
+export function deltaPara(rend, cfi, folga) {
+  try {
+    const c = rend.manager.container;
+    const cr = c.getBoundingClientRect();
+    const views = rend.manager.views.all();
+    for (let i = 0; i < views.length; i++) {
+      const v = views[i];
+      if (!v.contents) continue;
+      let r = null;
+      try { r = v.contents.range(cfi); } catch (e) { r = null; }
+      if (!r) continue;
+      const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+      return Math.round(v.iframe.getBoundingClientRect().top + rr.top - cr.top) - (folga || 0);
+    }
+  } catch (e) { /* ignora */ }
+  return null;
+}
+
+// Rolagem animada que pode ser redirecionada no meio (segue o outro aparelho sem trancos).
+export function criarAnimador(obterContainer) {
+  let alvo = null, raf = null, ultimo = 0;
+  let animando = false;
+  function passo(t) {
+    const c = obterContainer();
+    if (!c || alvo == null) { raf = null; animando = false; return; }
+    const dt = Math.min(64, t - (ultimo || t)); ultimo = t;
+    const falta = alvo - c.scrollTop;
+    if (Math.abs(falta) < 1) { c.scrollTop = alvo; alvo = null; raf = null; animando = false; return; }
+    // aproxima ~18% por quadro a 60 fps: chega em ~250 ms, sem parada brusca
+    const k = 1 - Math.pow(0.82, dt / 16.7);
+    c.scrollTop += falta * k;
+    raf = requestAnimationFrame(passo);
+  }
+  return {
+    rolarPor(delta) {
+      const c = obterContainer(); if (!c) return;
+      const base = alvo != null ? alvo : c.scrollTop;
+      alvo = Math.max(0, Math.min(c.scrollHeight - c.clientHeight, base + delta));
+      animando = true;
+      if (!raf) { ultimo = 0; raf = requestAnimationFrame(passo); }
+    },
+    parar() { alvo = null; animando = false; if (raf) cancelAnimationFrame(raf); raf = null; },
+    animando: () => animando
+  };
+}

@@ -387,8 +387,40 @@ async function sincronizarTrecho(s) {
   if (s.cfi && s.cfi !== trechoCfi) { trechoCfi = s.cfi; trecho.seguir(s.cfi, s.cfi_fim); }
 }
 
+// Marcar com dois toques: primeira e última palavra (funciona mesmo quando a seleção do iPhone não aparece).
+const DICAS = ['Toque em “Marcar trecho” e depois na primeira e na última palavra. Também dá para tocar e segurar.',
+  'Toque na primeira palavra do trecho.', 'Agora toque na última palavra.'];
+$('marcar').addEventListener('click', () => {
+  const ligar = $('marcar').getAttribute('aria-pressed') !== 'true';
+  if (ligar) { fecharSelecao(); trecho.pausar(true); }
+  trecho.marcar(ligar);
+});
+trecho.on('marcarPasso', n => {
+  $('marcar').setAttribute('aria-pressed', String(n > 0));
+  $('marcar').textContent = n > 0 ? 'Cancelar' : '✎ Marcar trecho';
+  $('trecho-dica').textContent = DICAS[n];
+  if (n === 0 && !selecaoAtual && !pausaManual) trecho.pausar(false);
+});
+
+// Rolagem automática na TV (o celular só liga, pausa e muda a velocidade).
+let autoTv = { ativo: false, lpm: 0 };
+function mostrarAutoCel() {
+  $('auto').setAttribute('aria-pressed', String(autoTv.ativo));
+  $('auto').textContent = autoTv.ativo ? '❚❚ Pausar rolagem' : '▶ Rolagem automática';
+  $('auto-vel').textContent = (autoTv.lpm || est.prefs.velocidade) + ' linhas/min';
+}
+function comandoAuto(auto) {
+  if (!aoVivo.canal) { msg('c-msg', 'Conecte e abra um livro na TV para usar a rolagem automática.', true); return; }
+  aoVivo.canal.send({ type: 'broadcast', event: 'rolar', payload: { livro_id: trecho.livroAtual(), auto } });
+}
+$('auto').addEventListener('click', () => { autoTv.ativo = !autoTv.ativo; mostrarAutoCel(); comandoAuto({ ativo: autoTv.ativo }); });
+$('auto-menos').addEventListener('click', () => { autoTv.lpm = Math.max(4, (autoTv.lpm || est.prefs.velocidade) - 2); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
+$('auto-mais').addEventListener('click', () => { autoTv.lpm = Math.min(80, (autoTv.lpm || est.prefs.velocidade) + 2); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
+
+let pausaManual = false;
 $('trecho-seguir').addEventListener('click', () => {
   const pausar = !trecho.pausado();
+  pausaManual = pausar;
   trecho.pausar(pausar);
   $('trecho-seguir').setAttribute('aria-pressed', String(!pausar));
   $('trecho-seguir').textContent = pausar ? 'Voltar ao trecho da TV' : 'Seguindo a TV';
@@ -449,7 +481,7 @@ trecho.on('selecao', sel => {
   $('sel-texto').textContent = '“' + sel.texto + '”';
   $('barra-selecao').hidden = false;
 });
-function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); }
+function fecharSelecao() { $('barra-selecao').hidden = true; selecaoAtual = null; trecho.limparSelecao(); if ($('marcar').getAttribute('aria-pressed') !== 'true') if (!pausaManual) trecho.pausar(false); }
 $('sel-cancelar').addEventListener('click', fecharSelecao);
 document.querySelectorAll('#barra-selecao .cor').forEach(b => b.addEventListener('click', () => {
   if (selecaoAtual) salvarNovo({ cor: b.getAttribute('data-cor'), estilo: estiloAtual });
@@ -678,6 +710,7 @@ function ligarAoVivo() {
     .subscribe();
 }
 function receberPosicao(p) {
+  if (p.auto) { autoTv = { ativo: !!p.auto.ativo, lpm: p.auto.lpm }; mostrarAutoCel(); }
   if (p.livro_id && p.livro_id === trecho.livroAtual() && p.cfi) {
     trechoCfi = p.cfi;
     trecho.seguir(p.cfi, p.cfi_fim);

@@ -98,3 +98,4 @@ body.ponteiro .seta,body.ponteiro .menu-flutuante{opacity:.92;pointer-events:aut
 .banner-teste{position:fixed;top:0;left:0;right:0;z-index:30;background:#5b3d12;color:#fff;font-size:.8rem;text-align:center;padding:.2rem}
 
 /* destaques com nota ganham um sublinhado discreto */
+.r-auto{color:var(--acento);font-weight:700}

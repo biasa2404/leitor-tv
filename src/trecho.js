@@ -3,7 +3,7 @@ import ePub from 'epubjs';
 import { cssConteudo } from './leitor.js';
 import { TEMAS } from './comum.js';
 import { desenharMarcas, destaqueEm } from './marcas.js';
-import { cfiNoTopo, alinhar } from './posicao.js';
+import { cfiNoTopo, alinhar, deltaPara, criarAnimador } from './posicao.js';
 
 export function criarTrecho(alvo) {
   let livro = null, rend = null, livroId = null, prefs = null;
@@ -13,6 +13,8 @@ export function criarTrecho(alvo) {
   let liderAte = 0;           // enquanto a pessoa mexe no celular, ele conduz e ignora a posição da TV
   let programado = 0;         // momento da última rolagem feita pelo próprio app
   const areas = new WeakMap();
+  const animador = criarAnimador(() => rend && rend.manager && rend.manager.container);
+  let modoMarcar = false, inicioMarcar = null; // marcar tocando na primeira e na última palavra
   const ouvintes = {};
   const emitir = (nome, d) => (ouvintes[nome] || []).forEach(f => { try { f(d); } catch (e) { console.error(e); } });
 
@@ -37,7 +39,65 @@ export function criarTrecho(alvo) {
     });
   }
 
-  function pessoaMexendo() { liderAte = Date.now() + 2500; }
+  function pessoaMexendo() { liderAte = Date.now() + 2500; animador.parar(); }
+
+  // Seleção nativa: confere a seleção de cada capítulo (no iPhone o aviso do epub.js nem sempre chega).
+  function verificarSelecao() {
+    if (!rend || modoMarcar) return;
+    rend.getContents().forEach(c => {
+      try {
+        const sel = c.window.getSelection();
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+        const texto = sel.toString().trim();
+        if (!texto) return;
+        const cfi = c.cfiFromRange(sel.getRangeAt(0));
+        if (selecao && selecao.cfi === cfi) return;
+        selecao = { cfi, texto, contents: c };
+        emitir('selecao', { cfi, texto });
+      } catch (e) { /* ignora */ }
+    });
+  }
+  setInterval(verificarSelecao, 500);
+
+  // Palavra inteira sob o dedo.
+  function palavraEm(doc, x, y) {
+    let r = null;
+    if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y);
+    else if (doc.caretPositionFromPoint) { const p = doc.caretPositionFromPoint(x, y); if (p) { r = doc.createRange(); r.setStart(p.offsetNode, p.offset); } }
+    if (!r || r.startContainer.nodeType !== 3) return null;
+    const no = r.startContainer, t = no.textContent;
+    let a = r.startOffset, b = r.startOffset;
+    while (a > 0 && /[\wÀ-ÿ’'-]/.test(t[a - 1])) a--;
+    while (b < t.length && /[\wÀ-ÿ’'-]/.test(t[b])) b++;
+    if (a === b) return null;
+    return { no, a, b };
+  }
+
+  function tocarParaMarcar(contents, e) {
+    const doc = contents.document;
+    const p = palavraEm(doc, e.clientX, e.clientY);
+    if (!p) return;
+    e.preventDefault();
+    if (!inicioMarcar || inicioMarcar.doc !== doc) {
+      inicioMarcar = { doc, p };
+      const r = doc.createRange(); r.setStart(p.no, p.a); r.setEnd(p.no, p.b);
+      const s = contents.window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      emitir('marcarPasso', 2);
+      return;
+    }
+    const i = inicioMarcar.p;
+    const r = doc.createRange();
+    const ordem = i.no.compareDocumentPosition(p.no);
+    const iPrimeiro = i.no === p.no ? i.a <= p.a : !(ordem & Node.DOCUMENT_POSITION_PRECEDING);
+    if (iPrimeiro) { r.setStart(i.no, i.a); r.setEnd(p.no, p.b); } else { r.setStart(p.no, p.a); r.setEnd(i.no, i.b); }
+    const s = contents.window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    inicioMarcar = null;
+    modoMarcar = false;
+    const texto = r.toString().trim();
+    selecao = { cfi: contents.cfiFromRange(r), texto, contents };
+    emitir('marcarPasso', 0);
+    emitir('selecao', { cfi: selecao.cfi, texto });
+  }
   function conduzindo() { return Date.now() < liderAte; }
 
   // Segue a TV sem animação; ignora diferenças pequenas (as telas quebram as linhas em lugares diferentes).
@@ -45,6 +105,10 @@ export function criarTrecho(alvo) {
     if (!rend || !cfi) return;
     if (!forcar && conduzindo()) return;
     programado = Date.now();
+    if (!forcar) {
+      const d = deltaPara(rend, cfi, 4);
+      if (d != null) { if (Math.abs(d) > 30) animador.rolarPor(d); return; }
+    }
     if (!alinhar(rend, cfi, false, 4, forcar ? 2 : 60)) {
       try { await rend.display(cfi); } catch (e) { return; }
       await new Promise(r => setTimeout(r, 120));
@@ -56,7 +120,7 @@ export function criarTrecho(alvo) {
 
   let rolT = null;
   function aoRolar() {
-    if (Date.now() - programado < 160) return; // foi o app que rolou
+    if (animador.animando() || Date.now() - programado < 160) { programado = animador.animando() ? Date.now() : programado; return; } // foi o app que rolou
     pessoaMexendo();
     if (pausado || selecao) return;
     if (rolT) return;
@@ -82,9 +146,13 @@ export function criarTrecho(alvo) {
         contents.addStylesheetCss(css(), 'leitor-cel');
         Array.prototype.forEach.call(contents.document.querySelectorAll('script'), s => s.remove());
         contents.document.addEventListener('click', e => {
+          if (modoMarcar) { tocarParaMarcar(contents, e); return; }
           const id = destaqueEm(areas.get(contents.document) || [], e.clientX, e.clientY);
           if (id) emitir('toque', { id });
         });
+        contents.document.addEventListener('selectionchange', () => setTimeout(verificarSelecao, 300));
+        contents.document.addEventListener('touchend', () => setTimeout(verificarSelecao, 400), { passive: true });
+        contents.document.addEventListener('mouseup', () => setTimeout(verificarSelecao, 100));
         contents.document.addEventListener('touchstart', pessoaMexendo, { passive: true });
         contents.document.addEventListener('touchmove', pessoaMexendo, { passive: true });
         contents.document.addEventListener('wheel', pessoaMexendo, { passive: true });
@@ -115,6 +183,10 @@ export function criarTrecho(alvo) {
     pausar(v) { pausado = !!v; if (!pausado && ultimo) { liderAte = 0; irAte(ultimo.inicio, true); } },
     pausado: () => pausado,
 
+    marcar(ligar) {
+      modoMarcar = !!ligar; inicioMarcar = null;
+      emitir('marcarPasso', modoMarcar ? 1 : 0);
+    },
     limparSelecao() {
       if (selecao && selecao.contents) { try { selecao.contents.window.getSelection().removeAllRanges(); } catch (e) { /* ignora */ } }
       selecao = null;
@@ -132,6 +204,7 @@ export function criarTrecho(alvo) {
     fechar() {
       if (rend) { try { rend.destroy(); } catch (e) { /* ignora */ } }
       if (livro) { try { livro.destroy(); } catch (e) { /* ignora */ } }
+      animador.parar();
       rend = null; livro = null; livroId = null; selecao = null;
       alvo.innerHTML = '';
     }

@@ -16,6 +16,7 @@ export const PREF_PADRAO = {
   borda: 5,               // margem de segurança da TV, %
   progresso: true,
   pausa: 0,               // minutos; 0 = desligado
+  velocidade: 24,         // rolagem automática, linhas por minuto
   ajustado: false         // ajuste inicial já feito
 };
 
@@ -75,6 +76,8 @@ export function normalizarPrefs(p) {
       r[d.chave] = isFinite(v) ? Math.min(d.max, Math.max(d.min, v)) : PREF_PADRAO[d.chave];
     }
   });
+  const v = Number(r.velocidade);
+  r.velocidade = isFinite(v) ? Math.min(80, Math.max(4, Math.round(v))) : PREF_PADRAO.velocidade;
   return r;
 }
 

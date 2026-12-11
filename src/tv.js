@@ -132,12 +132,14 @@ function fecharAjuste() {
   } else {
     sincronizarHistorico();
     focarPrimeiro();
+    if (est.tela === 't-leitura' && !est.menu) suspenderAuto(false);
   }
 }
 $('ajuste-pronto').addEventListener('click', fecharAjuste);
 
 // ---------------- Menu ----------------
 function atualizarMenu() {
+  $('m-auto').textContent = est.prefs.velocidade + ' linhas/min';
   $('m-progresso').textContent = est.prefs.progresso ? 'visível' : 'oculto';
   $('m-pausa').textContent = est.prefs.pausa ? 'a cada ' + est.prefs.pausa + ' min' : 'desligado';
 }
@@ -145,6 +147,7 @@ function atualizarMenu() {
 function abrirMenu() {
   if (est.tela !== 't-leitura') return;
   est.menu = true;
+  suspenderAuto(true);
   $('menu-livro').textContent = est.livro ? est.livro.titulo : '';
   $('menu-principal').hidden = false;
   $('menu-indice').hidden = true;
@@ -157,6 +160,7 @@ function abrirMenu() {
 function fecharMenu(semFoco) {
   $('menu').hidden = true;
   est.menu = false;
+  if (!est.ajuste && est.tela === 't-leitura') suspenderAuto(false);
   sincronizarHistorico();
   if (!semFoco) focarPrimeiro();
 }
@@ -255,7 +259,8 @@ function moverFoco(dir) {
 const TECLAS = {
   37: 'esq', 39: 'dir', 38: 'cima', 40: 'baixo', 13: 'ok',
   461: 'voltar', 27: 'voltar', 8: 'voltar', 10009: 'voltar',
-  33: 'anterior', 34: 'proxima', 412: 'anterior', 417: 'proxima', 427: 'proxima', 428: 'anterior'
+  33: 'anterior', 34: 'proxima', 412: 'anterior', 417: 'proxima', 427: 'proxima', 428: 'anterior',
+  415: 'play', 19: 'play', 10252: 'play', 179: 'play', 413: 'parar'
 };
 let ultimoVoltar = 0;
 
@@ -287,11 +292,16 @@ function tratarTecla(e) {
   }
   const lendo = est.tela === 't-leitura' && !est.menu && !est.ajuste && $('abrindo').hidden;
   const avisoComBotao = !$('aviso').hidden && !$('aviso-botao').hidden;
+  if (acao === 'play' || acao === 'parar') {
+    if (est.tela === 't-leitura') { e.preventDefault(); alternarAuto(acao === 'parar' ? false : null); }
+    return;
+  }
   if (lendo && !avisoComBotao) {
     e.preventDefault();
+    if (leitor.autoEstado().ativo && (acao === 'dir' || acao === 'esq')) { mudarVelocidade(acao === 'dir' ? 2 : -2); return; }
     if (acao === 'dir' || acao === 'proxima' || acao === 'baixo') paginar(1);
     else if (acao === 'esq' || acao === 'anterior' || acao === 'cima') paginar(-1);
-    else if (acao === 'ok') abrirMenu();
+    else if (acao === 'ok') { if (leitor.autoEstado().ativo) alternarAuto(false); else abrirMenu(); }
     return;
   }
   // controles de ajuste: ← → mudam o valor
@@ -347,6 +357,39 @@ leitor.on('roda', tratarRoda);
 $('b-ant').addEventListener('click', () => paginar(-1));
 $('b-prox').addEventListener('click', () => paginar(1));
 $('b-menu').addEventListener('click', abrirMenu);
+
+// ---------------- Rolagem automática ----------------
+let autoSuspensa = false;
+function alternarAuto(ligar) {
+  if (!leitor.aberto()) return;
+  if (leitor.modo() !== 'rolagem') { aviso('A rolagem automática funciona no modo Rolagem (Aparência → Leitura).', null, null, true); return; }
+  const ativo = ligar == null ? !leitor.autoEstado().ativo : ligar;
+  leitor.auto(ativo, est.prefs.velocidade);
+  autoSuspensa = false;
+  mostrarAuto();
+  if (ativo) aviso('Rolagem automática: ' + est.prefs.velocidade + ' linhas por minuto. ← → ajustam a velocidade; ▶❚❚ ou OK pausam.');
+  else aviso('Rolagem automática pausada.');
+  enviarPosicaoAoVivo(true);
+}
+function mudarVelocidade(d) {
+  definirPrefs(Object.assign({}, est.prefs, { velocidade: est.prefs.velocidade + d }), true);
+  leitor.auto(null, est.prefs.velocidade);
+  mostrarAuto();
+  aviso('Velocidade: ' + est.prefs.velocidade + ' linhas por minuto');
+  enviarPosicaoAoVivo(true);
+}
+function mostrarAuto() {
+  const a = leitor.autoEstado();
+  $('r-auto').hidden = !a.ativo;
+  $('r-auto').textContent = '▶ automática · ' + a.lpm + ' linhas/min';
+}
+// menus e ajustes suspendem a rolagem; ao fechar, ela continua
+function suspenderAuto(sim) {
+  if (sim && leitor.autoEstado().ativo) { leitor.auto(false); autoSuspensa = true; }
+  else if (!sim && autoSuspensa) { autoSuspensa = false; leitor.auto(true, est.prefs.velocidade); }
+  mostrarAuto();
+}
+leitor.on('auto', a => { mostrarAuto(); if (a.fim) aviso('Fim do livro.'); enviarPosicaoAoVivo(true); });
 
 function paginar(d) {
   if (!leitor.aberto()) return;
@@ -497,15 +540,16 @@ leitor.on('local', l => {
 
 // Posição ao vivo para o celular acompanhar a rolagem (rápido, sem esperar o banco).
 let enviarAoVivo = null, aoVivoT = null, aoVivoUlt = 0;
-function enviarPosicaoAoVivo() {
+function enviarPosicaoAoVivo(forcar) {
   if (!enviarAoVivo || !est.livro || !est.local) return;
-  if (Date.now() < (est.seguindoCelularAte || 0)) return; // quem conduz agora é o celular: não devolve a posição
+  if (!forcar && Date.now() < (est.seguindoCelularAte || 0)) return; // quem conduz agora é o celular: não devolve a posição
   const mandar = () => {
     aoVivoUlt = Date.now();
-    enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual });
+    enviarAoVivo({ livro_id: est.livro.id, cfi: est.local.cfi, cfi_fim: est.local.cfiFim, capitulo: est.local.capitulo, percentual: est.local.percentual, auto: leitor.autoEstado() });
   };
   clearTimeout(aoVivoT);
-  if (Date.now() - aoVivoUlt > 250) mandar(); else aoVivoT = setTimeout(mandar, 250);
+  const intervalo = leitor.autoEstado().ativo ? 120 : 250;
+  if (Date.now() - aoVivoUlt > intervalo) mandar(); else aoVivoT = setTimeout(mandar, intervalo);
 }
 leitor.on('locais', json => {
   if (est.livro) est.dados.salvarLocais(est.livro.id, json).catch(() => { /* só melhora o progresso; tenta outra vez na próxima abertura */ });
@@ -684,6 +728,7 @@ function dadosTeste() {
     aoVivo(aoRolar) {
       const bc = new BroadcastChannel('leitor-teste');
       bc.onmessage = m => { if (m.data && m.data.evento === 'rolar') aoRolar(m.data.payload); };
+      window.__teste.bc = bc;
       return p => bc.postMessage({ evento: 'posicao', payload: p });
     },
     async status() {},
@@ -804,6 +849,14 @@ function ligarAoVivo() {
   if (!est.dados.aoVivo) return;
   enviarAoVivo = est.dados.aoVivo(p => {
     if (!est.livro || p.livro_id !== est.livro.id || est.tela !== 't-leitura' || est.menu || est.ajuste) return;
+    if (p.auto) {
+      // comando do celular para a rolagem automática
+      if (p.auto.lpm) { definirPrefs(Object.assign({}, est.prefs, { velocidade: p.auto.lpm }), true); leitor.auto(null, est.prefs.velocidade); }
+      if (p.auto.ativo != null) alternarAuto(p.auto.ativo);
+      else { mostrarAuto(); enviarPosicaoAoVivo(true); }
+      return;
+    }
+    if (leitor.autoEstado().ativo) { leitor.auto(false); mostrarAuto(); }
     est.seguindoCelularAte = Date.now() + 2500;
     leitor.acompanhar(p.cfi);
   });
