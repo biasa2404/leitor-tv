@@ -14,6 +14,13 @@ await build({
   target: ['es2018'], legalComments: 'none', logLevel: 'warning',
   define: { 'process.env.NODE_ENV': '"production"', global: 'window', __VERSAO__: JSON.stringify(VERSAO) }
 });
+await build({
+  entryPoints: { pdfgerador: 'src/pdfgerador.js' },
+  outdir: 'dist', bundle: true, minify: true, format: 'iife', globalName: 'LeitorPdf',
+  external: ['html2canvas', 'dompurify', 'canvg', 'core-js'],
+  target: ['es2018'], legalComments: 'none', logLevel: 'warning',
+  define: { 'process.env.NODE_ENV': '"production"', global: 'window', __VERSAO__: JSON.stringify(VERSAO) }
+});
 for (const f of readdirSync('dist').filter(f => f.endsWith('.html'))) {
   const html = readFileSync('dist/' + f, 'utf8').replace(/(src|href)="([a-z-]+\.(?:js|css))"/g, (m, a, arq) => a + '="' + arq + '?v=' + marca + '"');
   writeFileSync('dist/' + f, html);

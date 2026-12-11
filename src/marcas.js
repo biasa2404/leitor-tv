@@ -12,7 +12,7 @@ export const CORES = {
 export const POSTIT = { amarelo: '#fde68a', verde: '#c9f2c1', azul: '#cfe6fb', rosa: '#fbd3e3' };
 
 // Números pseudoaleatórios estáveis por destaque (o traço não muda a cada redesenho).
-function sorteador(semente) {
+export function sorteador(semente) {
   let h = 2166136261;
   for (let i = 0; i < semente.length; i++) { h ^= semente.charCodeAt(i); h = Math.imul(h, 16777619); }
   return () => {
@@ -38,7 +38,7 @@ function linhas(rects) {
 
 const n = v => Math.round(v * 10) / 10;
 
-function caminhoMarca(l, rnd) {
+export function caminhoMarca(l, rnd) {
   // faixa de marca-texto com bordas tortinhas e pontas inclinadas
   const x0 = l.x - 2 - rnd() * 3, x1 = l.x + l.w + 1 + rnd() * 4;
   const topo = l.y + l.h * (0.14 + rnd() * 0.06), base = l.y + l.h * (0.9 + rnd() * 0.06);
@@ -57,7 +57,7 @@ function caminhoMarca(l, rnd) {
   return d + ' Z';
 }
 
-function caminhoSublinhado(l, rnd, esp) {
+export function caminhoSublinhado(l, rnd, esp) {
   const y = l.y + l.h * 0.96 + esp;
   const x0 = l.x - rnd() * 2, x1 = l.x + l.w + rnd() * 3;
   const seg = Math.max(2, Math.round(l.w / 60));
@@ -71,7 +71,7 @@ function caminhoSublinhado(l, rnd, esp) {
 }
 
 // Contorno feito à mão que segue exatamente o trecho marcado.
-function caminhoCirculo(ls, rnd) {
+export function caminhoCirculo(ls, rnd) {
   const ord = ls.slice().sort((p, q) => p.y - q.y);
   if (ord.length === 1) {
     // uma linha: laço justo em volta das palavras

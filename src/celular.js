@@ -5,7 +5,6 @@ import {
 } from './comum.js';
 import { extrairDados, CORES_DESTAQUE } from './leitor.js';
 import { criarTrecho } from './trecho.js';
-import { montarImpressao } from './pdf.js';
 
 const $ = id => document.getElementById(id);
 const MODO_TESTE = /[?&]teste=1/.test(location.search);
@@ -582,40 +581,58 @@ function abrirPdf(l) {
 document.querySelectorAll('#pdf-papel .estilo').forEach(b => b.addEventListener('click', () => {
   pdfPapel = b.getAttribute('data-papel'); guardarLocal('leitor-papel', pdfPapel); marcarBotoes('#pdf-papel .estilo', 'data-papel', pdfPapel);
 }));
-let pdfPronto = null; // função que libera a memória quando o PDF preparado não é mais necessário
-function limparPdf() {
-  if (pdfPronto) { try { pdfPronto(); } catch (e) { /* ignora */ } }
-  pdfPronto = null; $('impressao').innerHTML = '';
-  if (est.tituloAntes) { document.title = est.tituloAntes; est.tituloAntes = null; }
+let pdfPronto = null; // { blob, nome } do PDF já gerado
+function limparPdf() { pdfPronto = null; }
+let geradorPdf = null;
+function carregarGeradorPdf() {
+  // o gerador de PDF é grande: só é baixado quando alguém pede um PDF
+  if (!geradorPdf) geradorPdf = new Promise((ok, falha) => {
+    if (window.LeitorPdf) { ok(window.LeitorPdf); return; }
+    const s = document.createElement('script');
+    s.src = 'pdfgerador.js?v=' + encodeURIComponent(__VERSAO__);
+    s.onload = () => window.LeitorPdf ? ok(window.LeitorPdf) : falha(new Error('O gerador de PDF não carregou.'));
+    s.onerror = () => { geradorPdf = null; falha(new Error('Sem conexão para baixar o gerador de PDF.')); };
+    document.head.appendChild(s);
+  });
+  return geradorPdf;
 }
-function imprimirPdf() {
-  // chamado direto do toque: o Safari do iPhone só abre a impressão a partir de um toque
-  try { window.print(); } catch (e) { msg('pdf-msg', 'Não foi possível abrir a impressão. ' + traduzirErro(e), true); }
+async function entregarPdf() {
+  const { blob, nome } = pdfPronto;
+  const arquivo = new File([blob], nome, { type: 'application/pdf' });
+  const movel = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (movel && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try { await navigator.share({ files: [arquivo], title: nome }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 $('pdf-cancelar').addEventListener('click', () => { if (gerandoPdf) return; $('pdf').hidden = true; limparPdf(); });
 $('pdf-gerar').addEventListener('click', async () => {
   if (gerandoPdf || !pdfLivro) return;
-  if (pdfPronto) { imprimirPdf(); return; }
+  if (pdfPronto) { try { await entregarPdf(); } catch (e) { msg('pdf-msg', 'Não foi possível salvar. ' + traduzirErro(e), true); } return; }
   gerandoPdf = true; msg('pdf-msg', '');
   const botao = $('pdf-gerar'); botao.disabled = true; botao.textContent = 'Preparando…';
   try {
+    const lib = await carregarGeradorPdf();
     const buf = MODO_TESTE ? window.__teste.buffers[pdfLivro.id] : await arquivoDoLivro(pdfLivro);
     const marcas = $('pdf-marcas').checked;
     const destaques = marcas ? await dadosDestaques.listar(pdfLivro.id) : [];
     const p = est.prefs;
-    pdfPronto = await montarImpressao($('impressao'), buf, destaques, {
+    const blob = await lib.gerarPdf(buf, destaques, {
       papel: pdfPapel, tamanho: pdfTam, fonte: p.fonte, letra: p.letra, entrelinha: p.entrelinha, alinhamento: p.alinhamento, marcas,
-      aoProgresso: f => { botao.textContent = 'Preparando… ' + Math.round(f * 100) + '%'; }
+      titulo: pdfLivro.titulo,
+      aoProgresso: (f, texto) => { botao.textContent = Math.round(f * 100) + '%'; if (texto) msg('pdf-msg', texto); }
     });
-    est.tituloAntes = est.tituloAntes || document.title;
-    document.title = (pdfLivro.titulo || 'livro').replace(/[\\/:*?"<>|]/g, '') + (marcas ? ' (anotado)' : '');
-    botao.textContent = 'Salvar PDF';
-    msg('pdf-msg', 'Pronto. Toque em “Salvar PDF” para abrir a janela de impressão.');
+    const nome = ((pdfLivro.titulo || 'livro').replace(/[\\/:*?"<>|]/g, '').trim() || 'livro') + (marcas && destaques.length ? ' (anotado)' : '') + '.pdf';
+    pdfPronto = { blob, nome };
+    botao.textContent = 'Baixar PDF';
+    msg('pdf-msg', 'Pronto: ' + Math.max(1, Math.round(blob.size / 1024 / 1024 * 10) / 10).toString().replace('.', ',') + ' MB. Toque em “Baixar PDF”.');
   } catch (e) {
     console.error(e);
     limparPdf();
     botao.textContent = 'Gerar PDF';
-    msg('pdf-msg', 'Não foi possível preparar o PDF. ' + traduzirErro(e) + ' Tente de novo.', true);
+    msg('pdf-msg', 'Não foi possível gerar o PDF. ' + traduzirErro(e) + ' Tente de novo.', true);
   } finally {
     gerandoPdf = false; botao.disabled = false;
   }
@@ -908,7 +925,7 @@ async function iniciar() {
     $('conta-email').textContent = 'Modo de teste (sem servidor)';
     est.livros = []; renderLivros();
     window.__teste = {
-      buffers: {}, destaques: [], est, trecho, montarImpressao,
+      buffers: {}, destaques: [], est, trecho, carregarGeradorPdf,
       async livro(b64, id) {
         const bin = atob(b64); const u = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
