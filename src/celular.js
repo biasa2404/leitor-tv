@@ -1,10 +1,11 @@
 // Aplicação do iPhone: conta, livros, controle da TV e aparência.
 import {
-  AJUSTES, normalizarPrefs, mudarAjuste, valorAjuste, configurado, supa, funcaoPareamento,
+  AJUSTES, LETRAS_NOTA, FONTES, normalizarPrefs, mudarAjuste, valorAjuste, configurado, supa, funcaoPareamento,
   validarEpub, achatarIndice, el, pct, guardarLocal, lerLocal, traduzirErro, lerCache, gravarCache, passoVelocidade, criarAcordado
 } from './comum.js';
 import { extrairDados, CORES_DESTAQUE } from './leitor.js';
 import { criarTrecho } from './trecho.js';
+import { montarImpressao } from './pdf.js';
 
 const $ = id => document.getElementById(id);
 const MODO_TESTE = /[?&]teste=1/.test(location.search);
@@ -202,11 +203,13 @@ function renderLivros() {
     abrir.addEventListener('click', async () => { if (await enviar('abrir', { livro_id: l.id }, 'l-msg')) { abrirAba('a-controle'); } });
     const remover = el('button', { classe: 'btn mini', type: 'button', texto: 'Remover' });
     remover.addEventListener('click', () => removerLivro(l));
+    const pdf = el('button', { classe: 'btn mini', type: 'button', texto: 'PDF' });
+    pdf.addEventListener('click', () => abrirPdf(l));
     const progresso = l.estado && l.estado.percentual != null ? ' · ' + pct(l.estado.percentual) + ' lido' : '';
     lista.appendChild(el('li', null, [mini, el('div', null, [
       el('p', { classe: 't', texto: l.titulo || 'Sem título' }),
       el('p', { classe: 'a', texto: (l.autor || 'Autor desconhecido') + progresso }),
-      el('div', { classe: 'acoes' }, [abrir, remover])
+      el('div', { classe: 'acoes' }, [abrir, pdf, remover])
     ])]));
   });
 }
@@ -547,11 +550,65 @@ async function salvarNovo(campos) {
   }
 }
 
+// ---------------- PDF ----------------
+let pdfLivro = null, pdfPapel = lerLocal('leitor-papel') || 'A5', gerandoPdf = false;
+let pdfTam = Number(lerLocal('leitor-pdf-tam')) || 11;
+function mostrarPdfTam() { $('pdf-tam').textContent = String(pdfTam).replace('.', ',') + ' pt'; }
+[['pdf-menos', -0.5], ['pdf-mais', 0.5]].forEach(([id, d]) => $(id).addEventListener('click', () => {
+  pdfTam = Math.min(16, Math.max(8, pdfTam + d)); guardarLocal('leitor-pdf-tam', pdfTam); mostrarPdfTam();
+}));
+function abrirPdf(l) {
+  pdfLivro = l;
+  $('pdf-livro').textContent = l.titulo || 'Sem título';
+  marcarBotoes('#pdf-papel .estilo', 'data-papel', pdfPapel);
+  mostrarPdfTam();
+  msg('pdf-msg', '');
+  $('pdf-gerar').disabled = false; $('pdf-gerar').textContent = 'Gerar PDF';
+  $('pdf').hidden = false;
+}
+document.querySelectorAll('#pdf-papel .estilo').forEach(b => b.addEventListener('click', () => {
+  pdfPapel = b.getAttribute('data-papel'); guardarLocal('leitor-papel', pdfPapel); marcarBotoes('#pdf-papel .estilo', 'data-papel', pdfPapel);
+}));
+$('pdf-cancelar').addEventListener('click', () => { if (!gerandoPdf) $('pdf').hidden = true; });
+$('pdf-gerar').addEventListener('click', async () => {
+  if (gerandoPdf || !pdfLivro) return;
+  gerandoPdf = true; msg('pdf-msg', '');
+  const botao = $('pdf-gerar'); botao.disabled = true; botao.textContent = 'Preparando…';
+  let liberar = null;
+  try {
+    const buf = MODO_TESTE ? window.__teste.buffers[pdfLivro.id] : await arquivoDoLivro(pdfLivro);
+    const marcas = $('pdf-marcas').checked;
+    const destaques = marcas ? await dadosDestaques.listar(pdfLivro.id) : [];
+    const p = est.prefs;
+    liberar = await montarImpressao($('impressao'), buf, destaques, {
+      papel: pdfPapel, tamanho: pdfTam, fonte: p.fonte, letra: p.letra, entrelinha: p.entrelinha, alinhamento: p.alinhamento, marcas,
+      aoProgresso: f => { botao.textContent = 'Preparando… ' + Math.round(f * 100) + '%'; }
+    });
+    const tituloAntes = document.title;
+    document.title = (pdfLivro.titulo || 'livro').replace(/[\\/:*?"<>|]/g, '') + (marcas ? ' (anotado)' : '');
+    $('pdf').hidden = true;
+    await new Promise(r => setTimeout(r, 300));
+    window.print();
+    document.title = tituloAntes;
+  } catch (e) {
+    console.error(e);
+    msg('pdf-msg', 'Não foi possível gerar o PDF. ' + traduzirErro(e) + ' Tente de novo.', true);
+    $('pdf').hidden = false;
+  } finally {
+    gerandoPdf = false; botao.disabled = false; botao.textContent = 'Gerar PDF';
+    // libera depois que a janela de impressão fechar
+    setTimeout(() => { $('impressao').innerHTML = ''; if (liberar) liberar(); }, 1500);
+  }
+});
+
 let notaAtual = null;
 function abrirNota(d, novo) {
   notaAtual = Object.assign({ novo: !!novo }, d);
   $('nota-titulo').textContent = '“' + (d.texto || '') + '”';
   $('nota-texto').value = d.nota || '';
+  const letra = LETRAS_NOTA[est.prefs.letra] || LETRAS_NOTA.caveat;
+  $('nota-texto').style.fontFamily = letra.familia;
+  $('nota-texto').style.fontSize = Math.max(17, Math.round(24 * letra.fator)) + 'px';
   $('nota-remover').hidden = !!novo;
   $('nota-revisar').checked = d.revisar !== false;
   msg('nota-erro', '');
@@ -718,9 +775,13 @@ function renderAparencia() {
     const mais = el('button', { classe: 'btn', type: 'button', 'aria-label': 'Aumentar ' + def.rotulo, texto: '+' });
     menos.addEventListener('click', () => definirPrefs(mudarAjuste(est.prefs, def, -1)));
     mais.addEventListener('click', () => definirPrefs(mudarAjuste(est.prefs, def, 1)));
+    const val = el('span', { classe: 'val', texto: valorAjuste(est.prefs, def) });
+    // mostra a fonte escolhida na própria fonte
+    if (def.chave === 'fonte') val.style.fontFamily = FONTES[est.prefs.fonte];
+    if (def.chave === 'letra') { const l = LETRAS_NOTA[est.prefs.letra] || LETRAS_NOTA.caveat; val.style.fontFamily = l.familia; val.style.fontWeight = '400'; val.style.fontSize = Math.round(17 / l.fator * 0.8) + 'px'; }
     c.appendChild(el('div', { classe: 'ap-linha' }, [
-      el('span', { texto: def.rotulo }),
-      el('div', { classe: 'passos' }, [menos, el('span', { classe: 'val', texto: valorAjuste(est.prefs, def) }), mais])
+      el('span', { classe: 'rot', texto: def.rotulo }),
+      el('div', { classe: 'passos' }, [menos, val, mais])
     ]));
   });
   if ($('auto-vel')) $('auto-vel').textContent = est.prefs.velocidade + ' linhas/min';
@@ -824,7 +885,7 @@ async function iniciar() {
     $('conta-email').textContent = 'Modo de teste (sem servidor)';
     est.livros = []; renderLivros();
     window.__teste = {
-      buffers: {}, destaques: [], est, trecho,
+      buffers: {}, destaques: [], est, trecho, montarImpressao,
       async livro(b64, id) {
         const bin = atob(b64); const u = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);

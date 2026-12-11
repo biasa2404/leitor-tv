@@ -17,6 +17,7 @@ export const PREF_PADRAO = {
   borda: 5,               // margem de segurança da TV, %
   progresso: true,
   pausa: 0,               // minutos; 0 = desligado
+  letra: 'caveat',        // letra das anotações
   velocidade: 10,         // rolagem automática, linhas por minuto
   ajustado: false         // ajuste inicial já feito
 };
@@ -25,7 +26,8 @@ export const PREF_PADRAO = {
 export const AJUSTES = [
   { chave: 'modo', rotulo: 'Leitura', opcoes: [['rolagem', 'Rolagem'], ['paginas', 'Páginas']] },
   { chave: 'tema', rotulo: 'Tema', opcoes: [['claro', 'Claro'], ['creme', 'Creme'], ['grafite', 'Grafite']] },
-  { chave: 'fonte', rotulo: 'Fonte', opcoes: [['serifa', 'Com serifa'], ['sem-serifa', 'Sem serifa']] },
+  { chave: 'fonte', rotulo: 'Fonte', opcoes: [['serifa', 'Literata'], ['source', 'Source Serif'], ['sem-serifa', 'Atkinson Hyperlegible'], ['lexend', 'Lexend'], ['andika', 'Andika']] },
+  { chave: 'letra', rotulo: 'Letra das anotações', opcoes: [['caveat', 'Caneta rápida'], ['patrick', 'Manuscrita legível'], ['kalam', 'Caneta firme'], ['forma', 'Letra de forma']] },
   { chave: 'tamanho', rotulo: 'Tamanho', min: 20, max: 96, passo: 2, fmt: v => v + ' px' },
   { chave: 'largura', rotulo: 'Largura', min: 35, max: 100, passo: 5, fmt: v => v + '%' },
   { chave: 'posicao', rotulo: 'Posição na tela', opcoes: [['esquerda', 'À esquerda'], ['centro', 'No centro'], ['direita', 'À direita']] },
@@ -43,8 +45,22 @@ export const TEMAS = {
 
 export const FONTES = {
   'serifa': "'Literata', Georgia, 'Times New Roman', serif",
-  'sem-serifa': "'Atkinson Hyperlegible', 'Helvetica Neue', Arial, sans-serif"
+  'source': "'Source Serif 4', Georgia, serif",
+  'sem-serifa': "'Atkinson Hyperlegible', 'Helvetica Neue', Arial, sans-serif",
+  'lexend': "'Lexend', 'Helvetica Neue', Arial, sans-serif",
+  'andika': "'Andika', 'Helvetica Neue', Arial, sans-serif"
 };
+
+// Letras das anotações: família, fator de tamanho (relativo à letra do livro) e entrelinha.
+export const LETRAS_NOTA = {
+  caveat: { familia: "'Caveat','Segoe Print','Bradley Hand',cursive", fator: 0.9, entrelinha: 1.05 },
+  patrick: { familia: "'Patrick Hand','Segoe Print','Bradley Hand',cursive", fator: 0.8, entrelinha: 1.2 },
+  kalam: { familia: "'Kalam','Segoe Print','Bradley Hand',cursive", fator: 0.72, entrelinha: 1.25 },
+  forma: { familia: "'Atkinson Hyperlegible','Helvetica Neue',Arial,sans-serif", fator: 0.68, entrelinha: 1.25 }
+};
+
+// Todas as fontes embutidas (arquivo, família, peso, estilo).
+export const ARQUIVOS_FONTES = [["Andika", "andika-latin-400-italic.woff2", 400, "italic"], ["Andika", "andika-latin-400-normal.woff2", 400, "normal"], ["Andika", "andika-latin-700-italic.woff2", 700, "italic"], ["Andika", "andika-latin-700-normal.woff2", 700, "normal"], ["Atkinson Hyperlegible", "atkinson-hyperlegible-latin-400-italic.woff2", 400, "italic"], ["Atkinson Hyperlegible", "atkinson-hyperlegible-latin-400-normal.woff2", 400, "normal"], ["Atkinson Hyperlegible", "atkinson-hyperlegible-latin-700-italic.woff2", 700, "italic"], ["Atkinson Hyperlegible", "atkinson-hyperlegible-latin-700-normal.woff2", 700, "normal"], ["Caveat", "caveat-latin-400-normal.woff2", 400, "normal"], ["Caveat", "caveat-latin-600-normal.woff2", 600, "normal"], ["Kalam", "kalam-latin-400-normal.woff2", 400, "normal"], ["Kalam", "kalam-latin-700-normal.woff2", 700, "normal"], ["Lexend", "lexend-latin-400-normal.woff2", 400, "normal"], ["Lexend", "lexend-latin-700-normal.woff2", 700, "normal"], ["Literata", "literata-latin-400-italic.woff2", 400, "italic"], ["Literata", "literata-latin-400-normal.woff2", 400, "normal"], ["Literata", "literata-latin-700-italic.woff2", 700, "italic"], ["Literata", "literata-latin-700-normal.woff2", 700, "normal"], ["Patrick Hand", "patrick-hand-latin-400-normal.woff2", 400, "normal"], ["Source Serif 4", "source-serif-4-latin-400-italic.woff2", 400, "italic"], ["Source Serif 4", "source-serif-4-latin-400-normal.woff2", 400, "normal"], ["Source Serif 4", "source-serif-4-latin-700-italic.woff2", 700, "italic"], ["Source Serif 4", "source-serif-4-latin-700-normal.woff2", 700, "normal"]];
 
 export function mudarAjuste(prefs, def, direcao) {
   const p = Object.assign({}, prefs);

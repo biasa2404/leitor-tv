@@ -36,7 +36,7 @@ export function criarTrecho(alvo, camada) {
   function redesenhar() {
     if (!rend) return;
     rend.getContents().forEach(c => {
-      try { areas.set(c.document, desenharMarcas(c, destaques, { tema: prefs.tema, fonteBase: 18, celular: true })); } catch (e) { console.error(e); }
+      try { areas.set(c.document, desenharMarcas(c, destaques, { tema: prefs.tema, letra: prefs.letra, fonteBase: 18, celular: true })); } catch (e) { console.error(e); }
     });
     atualizarAlvos();
   }

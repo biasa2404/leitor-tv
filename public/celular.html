@@ -194,6 +194,31 @@
   </div>
 </div>
 
+<div id="pdf" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-titulo">
+  <div class="modal-caixa">
+    <h2 id="pdf-titulo" class="pdf-titulo">Baixar em PDF</h2>
+    <p id="pdf-livro" class="nota-trecho"></p>
+    <p class="rotulo-campo">Tamanho do papel</p>
+    <div class="estilos" id="pdf-papel" role="group" aria-label="Tamanho do papel">
+      <button type="button" class="estilo" data-papel="A5">A5 · tamanho de livro</button>
+      <button type="button" class="estilo" data-papel="A4">A4 · folha comum</button>
+    </div>
+    <div class="ap-linha pdf-tam">
+      <span class="rot">Tamanho da letra</span>
+      <div class="passos"><button class="btn" id="pdf-menos" type="button" aria-label="Diminuir letra do PDF">−</button><span class="val" id="pdf-tam">11 pt</span><button class="btn" id="pdf-mais" type="button" aria-label="Aumentar letra do PDF">+</button></div>
+    </div>
+    <label class="check"><input type="checkbox" id="pdf-marcas" checked> Incluir marcações e anotações</label>
+    <p class="dica-pdf">Usa a fonte e a letra das anotações escolhidas em Aparência. Na janela que abrir, escolha <b>Salvar como PDF</b>. No iPhone: toque em compartilhar na tela de impressão e depois em <b>Salvar em Arquivos</b>.</p>
+    <p id="pdf-msg" class="erro" role="alert"></p>
+    <div class="modal-botoes">
+      <button class="btn" id="pdf-cancelar" type="button">Cancelar</button>
+      <button class="btn primario" id="pdf-gerar" type="button">Gerar PDF</button>
+    </div>
+  </div>
+</div>
+
+<div id="impressao" aria-hidden="true"></div>
+
 <div id="confirmar" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="cf-texto">
   <div class="modal-caixa">
     <p id="cf-texto"></p>

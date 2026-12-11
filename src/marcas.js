@@ -1,3 +1,4 @@
+import { LETRAS_NOTA } from './comum.js';
 // Marcações com aparência de livro físico: marca-texto irregular, sublinhado e círculo à mão,
 // anotações em caneta na margem e post-its. Desenhadas dentro do documento do capítulo.
 
@@ -8,7 +9,7 @@ export const CORES = {
   azul: { marca: '#93c9f2', tinta: '#1f4e9c', tintaEscura: '#9cc4f5' },
   rosa: { marca: '#f6a6c6', tinta: '#b0245e', tintaEscura: '#f4a3c4' }
 };
-const POSTIT = { amarelo: '#fde68a', verde: '#c9f2c1', azul: '#cfe6fb', rosa: '#fbd3e3' };
+export const POSTIT = { amarelo: '#fde68a', verde: '#c9f2c1', azul: '#cfe6fb', rosa: '#fbd3e3' };
 
 // Números pseudoaleatórios estáveis por destaque (o traço não muda a cada redesenho).
 function sorteador(semente) {
@@ -208,11 +209,12 @@ export function desenharMarcas(contents, destaques, op) {
     let topo = l.y - op.fonteBase * 0.15;
     ocupado.forEach(o => { if (o.lado === lado[0] && topo < o.fim + 8 && topo > o.inicio - 40) topo = o.fim + 10; });
     const nota = doc.createElement('div');
-    const tam = Math.max(14, Math.round(op.fonteBase * (postit ? 0.78 : 0.9)));
+    const letra = LETRAS_NOTA[op.letra] || LETRAS_NOTA.caveat;
+    const tam = Math.max(14, Math.round(op.fonteBase * letra.fator * (postit ? 0.87 : 1)));
     nota.textContent = d.nota;
     const giro = (rnd() - 0.5) * (postit ? 5 : 3);
     nota.setAttribute('style', 'position:absolute;box-sizing:border-box;left:' + n(lado[0] + 14) + 'px;top:' + n(topo) + 'px;width:' + n(Math.min(largura - 8, op.fonteBase * (postit ? 8 : 11))) + 'px;' +
-      "font-family:'Caveat','Segoe Print','Bradley Hand',cursive !important;font-size:" + tam + 'px !important;line-height:1.05 !important;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left !important;' +
+      'font-family:' + letra.familia + ' !important;font-size:' + tam + 'px !important;line-height:' + letra.entrelinha + ' !important;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left !important;' +
       'transform:rotate(' + n(giro) + 'deg);transform-origin:left top;' +
       (postit
         ? 'background:' + (POSTIT[d.cor] || POSTIT.amarelo) + ';color:#3d3320 !important;padding:' + n(tam * 0.5) + 'px ' + n(tam * 0.55) + 'px;box-shadow:0 2px 6px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.03);border-radius:2px;'

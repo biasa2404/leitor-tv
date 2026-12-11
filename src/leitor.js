@@ -1,6 +1,6 @@
 // Motor de leitura: envolve o epub.js com as preferências do leitor.
 import ePub from 'epubjs';
-import { TEMAS, FONTES } from './comum.js';
+import { TEMAS, FONTES, ARQUIVOS_FONTES } from './comum.js';
 import { desenharMarcas } from './marcas.js';
 import { cfiNoTopo as topoDe, alinhar, deltaPara, criarAnimador } from './posicao.js';
 
@@ -13,18 +13,7 @@ export const CORES_DESTAQUE = { amarelo: '#f2cf5b', verde: '#8fcf8a', azul: '#8d
 export function cssFontes() {
   const f = (familia, arq, peso, estilo) =>
     "@font-face{font-family:'" + familia + "';src:url('" + urlFonte(arq) + "') format('woff2');font-weight:" + peso + ';font-style:' + estilo + ';font-display:swap}';
-  return [
-    f('Literata', 'literata-latin-400-normal.woff2', 400, 'normal'),
-    f('Literata', 'literata-latin-400-italic.woff2', 400, 'italic'),
-    f('Literata', 'literata-latin-700-normal.woff2', 700, 'normal'),
-    f('Literata', 'literata-latin-700-italic.woff2', 700, 'italic'),
-    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-400-normal.woff2', 400, 'normal'),
-    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-400-italic.woff2', 400, 'italic'),
-    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-700-normal.woff2', 700, 'normal'),
-    f('Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-700-italic.woff2', 700, 'italic'),
-    f('Caveat', 'caveat-latin-400-normal.woff2', 400, 'normal'),
-    f('Caveat', 'caveat-latin-600-normal.woff2', 600, 'normal')
-  ].join('\n');
+  return ARQUIVOS_FONTES.map(a => f(a[0], a[1], a[2], a[3])).join('\n');
 }
 
 // CSS aplicado dentro de cada capítulo. Mantém negrito, itálico e imagens do livro.
@@ -215,7 +204,7 @@ export function criarLeitor(alvo) {
     if (!rend) return;
     rend.getContents().forEach(c => {
       try {
-        desenharMarcas(c, destaques, { tema: prefs.tema, fonteBase: Math.round(prefs.tamanho * escala), margens });
+        desenharMarcas(c, destaques, { tema: prefs.tema, letra: prefs.letra, fonteBase: Math.round(prefs.tamanho * escala), margens });
       } catch (e) { console.error(e); }
     });
     assinatura = assinaturaLayout();

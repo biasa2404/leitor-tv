@@ -50,7 +50,9 @@ input:focus{outline:2px solid var(--foco);outline-offset:1px}
 .lista-indice li button.atual{font-weight:700;color:var(--acento)}
 .ap-linhas{margin-top:8px}
 .ap-linha{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--linha)}
-.ap-linha .val{font-weight:700;min-width:7.5em;text-align:center;white-space:nowrap}
+.ap-linha .rot{flex:1;min-width:0}
+.ap-linha .val{font-weight:700;width:8.2rem;text-align:center;line-height:1.2}
+.ap-linha .passos{flex:none}
 .ap-linha .passos{display:flex;align-items:center;gap:6px}
 .ap-linha .passos .btn{min-width:48px;padding:6px 0;font-size:22px}
 .lista-tv li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--linha)}
@@ -125,3 +127,14 @@ textarea{font:inherit;font-size:17px;width:100%;margin-top:12px;padding:10px 12p
 .selo{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--acento);color:var(--acento-texto);font-size:11px;margin-left:4px;padding:0 4px;vertical-align:1px}
 .trecho-camada{position:absolute;inset:0;z-index:2;pointer-events:none;touch-action:none}
 .lista-destaques .tipo{margin:4px 0 0;font-size:13px;color:var(--suave)}
+
+.pdf-titulo{margin:0 0 8px;font-size:1.2rem}
+.rotulo-campo{margin:12px 0 6px;font-size:.9rem;color:var(--suave)}
+.dica-pdf{font-size:.85rem;color:var(--suave);line-height:1.4;margin:10px 0 4px}
+#impressao{display:none}
+@media print{
+  body>*:not(#impressao){display:none !important}
+  html,body{background:#fff !important;height:auto !important;overflow:visible !important;padding:0 !important;margin:0 !important}
+  #impressao{display:block !important}
+}
+.pdf-tam{border-bottom:none;padding:6px 0 2px}
