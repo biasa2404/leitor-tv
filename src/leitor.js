@@ -55,20 +55,29 @@ export function criarLeitor(alvo) {
   let destaques = [], assinatura = '', gapAtual = 0;
   const animador = criarAnimador(() => rend && rend.manager && rend.manager.container);
   // Rolagem automática: roda na própria TV, sem depender da internet.
-  const auto = { ativo: false, lpm: 24, raf: null, ultimo: 0, resto: 0 };
+  // Move em frações de pixel (transform) para ficar contínua mesmo bem devagar.
+  const auto = { ativo: false, lpm: 10, raf: null, ultimo: 0, pos: 0 };
   function alturaLinha() { return prefs.tamanho * escala * prefs.entrelinha; }
+  function deslocar(frac) {
+    const c = rend && rend.manager && rend.manager.container;
+    if (!c) return;
+    const v = frac ? 'translate3d(0,' + (-frac).toFixed(2) + 'px,0)' : '';
+    Array.prototype.forEach.call(c.children, el => { if (el.style.transform !== v) { el.style.transform = v; el.style.willChange = frac ? 'transform' : ''; } });
+  }
   function passoAuto(t) {
-    if (!auto.ativo || !rend || modo !== 'rolagem') { auto.raf = null; return; }
+    if (!auto.ativo || !rend || modo !== 'rolagem') { auto.raf = null; deslocar(0); return; }
     const c = rend.manager.container;
-    const dt = Math.min(100, t - (auto.ultimo || t)); auto.ultimo = t;
-    auto.resto += alturaLinha() * auto.lpm / 60000 * dt;
-    const inteiro = Math.floor(auto.resto);
-    if (inteiro >= 1) {
-      auto.resto -= inteiro;
-      const antes = c.scrollTop;
-      c.scrollTop = antes + inteiro;
-      if (c.scrollTop === antes && localAtual && localAtual.atEnd) { api.auto(false); emitir('auto', { ativo: false, lpm: auto.lpm, fim: true }); return; }
+    if (!auto.ultimo) { auto.ultimo = t; auto.pos = c.scrollTop; }
+    const dt = Math.min(100, t - auto.ultimo); auto.ultimo = t;
+    // se alguém rolou (setas, celular), continua a partir dali
+    if (Math.abs(c.scrollTop - Math.floor(auto.pos)) > 2) auto.pos = c.scrollTop;
+    auto.pos += alturaLinha() * auto.lpm / 60000 * dt;
+    const base = Math.floor(auto.pos);
+    if (c.scrollTop !== base) {
+      c.scrollTop = base;
+      if (c.scrollTop < base - 1) { api.auto(false); deslocar(0); emitir('auto', { ativo: false, lpm: auto.lpm, fim: true }); return; }
     }
+    deslocar(auto.pos - base);
     auto.raf = requestAnimationFrame(passoAuto);
   } // trecho a manter na tela enquanto a aparência muda
   const ouvintes = {};
@@ -267,8 +276,9 @@ export function criarLeitor(alvo) {
     anterior() { ancora = null; if (modo === 'rolagem') { rolar(-1); return Promise.resolve(); } return emFila(() => rend && rend.prev()); },
     modo() { return modo; },
     auto(ativo, lpm) {
-      if (lpm) auto.lpm = Math.max(4, Math.min(80, lpm));
+      if (lpm) auto.lpm = Math.max(2, Math.min(60, lpm));
       if (ativo != null) auto.ativo = !!ativo && modo === 'rolagem';
+      if (!auto.ativo) deslocar(0);
       if (auto.ativo && !auto.raf) { auto.ultimo = 0; auto.raf = requestAnimationFrame(passoAuto); }
       return { ativo: auto.ativo, lpm: auto.lpm };
     },

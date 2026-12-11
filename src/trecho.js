@@ -145,11 +145,26 @@ export function criarTrecho(alvo) {
       rend.hooks.content.register(contents => {
         contents.addStylesheetCss(css(), 'leitor-cel');
         Array.prototype.forEach.call(contents.document.querySelectorAll('script'), s => s.remove());
-        contents.document.addEventListener('click', e => {
-          if (modoMarcar) { tocarParaMarcar(contents, e); return; }
-          const id = destaqueEm(areas.get(contents.document) || [], e.clientX, e.clientY);
+        // No iPhone, tocar num texto comum não gera "click"; por isso usa o fim do toque.
+        let ini = null, ultimoToque = 0;
+        const tocar = (x, y, e) => {
+          if (Date.now() - ultimoToque < 400) return;
+          ultimoToque = Date.now();
+          const ev = { clientX: x, clientY: y, preventDefault: () => { if (e && e.cancelable) e.preventDefault(); } };
+          if (modoMarcar) { tocarParaMarcar(contents, ev); return; }
+          const id = destaqueEm(areas.get(contents.document) || [], x, y);
           if (id) emitir('toque', { id });
-        });
+        };
+        contents.document.addEventListener('touchstart', e => { const t = e.touches[0]; ini = { x: t.clientX, y: t.clientY, t: Date.now() }; }, { passive: true });
+        contents.document.addEventListener('touchend', e => {
+          const t = e.changedTouches[0];
+          if (!ini || !t) return;
+          const parado = Math.abs(t.clientX - ini.x) < 10 && Math.abs(t.clientY - ini.y) < 10 && Date.now() - ini.t < 600;
+          ini = null;
+          if (parado) tocar(t.clientX, t.clientY, e);
+        }, { passive: false });
+        contents.document.addEventListener('click', e => tocar(e.clientX, e.clientY, e));
+        if (contents.document.body) contents.document.body.style.cursor = 'pointer';
         contents.document.addEventListener('selectionchange', () => setTimeout(verificarSelecao, 300));
         contents.document.addEventListener('touchend', () => setTimeout(verificarSelecao, 400), { passive: true });
         contents.document.addEventListener('mouseup', () => setTimeout(verificarSelecao, 100));

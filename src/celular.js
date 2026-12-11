@@ -414,8 +414,8 @@ function comandoAuto(auto) {
   aoVivo.canal.send({ type: 'broadcast', event: 'rolar', payload: { livro_id: trecho.livroAtual(), auto } });
 }
 $('auto').addEventListener('click', () => { autoTv.ativo = !autoTv.ativo; mostrarAutoCel(); comandoAuto({ ativo: autoTv.ativo }); });
-$('auto-menos').addEventListener('click', () => { autoTv.lpm = Math.max(4, (autoTv.lpm || est.prefs.velocidade) - 2); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
-$('auto-mais').addEventListener('click', () => { autoTv.lpm = Math.min(80, (autoTv.lpm || est.prefs.velocidade) + 2); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
+$('auto-menos').addEventListener('click', () => { autoTv.lpm = Math.max(2, (autoTv.lpm || est.prefs.velocidade) - 1); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
+$('auto-mais').addEventListener('click', () => { autoTv.lpm = Math.min(60, (autoTv.lpm || est.prefs.velocidade) + 1); mostrarAutoCel(); comandoAuto({ lpm: autoTv.lpm }); });
 
 let pausaManual = false;
 $('trecho-seguir').addEventListener('click', () => {
@@ -753,7 +753,7 @@ function ouvir() {
 // ---------------- Início ----------------
 async function entrar(sessao) {
   est.sessao = sessao;
-  $('conta-email').textContent = 'Conectada como ' + (sessao.user.email || '');
+  $('conta-email').textContent = 'Conectada como ' + (sessao.user.email || '') + ' · versão ' + __VERSAO__;
   mostrarPagina('p-app');
   try {
     await Promise.all([carregarTvs(), carregarLivros(), carregarPrefs()]);
@@ -773,6 +773,7 @@ async function entrar(sessao) {
 
 async function iniciar() {
   renderAparencia();
+  $('versao').textContent = 'Versão ' + __VERSAO__;
   if (MODO_TESTE) {
     est.sessao = { user: { id: 'teste', email: 'teste@exemplo.com' } };
     mostrarPagina('p-app');

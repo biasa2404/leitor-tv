@@ -298,7 +298,7 @@ function tratarTecla(e) {
   }
   if (lendo && !avisoComBotao) {
     e.preventDefault();
-    if (leitor.autoEstado().ativo && (acao === 'dir' || acao === 'esq')) { mudarVelocidade(acao === 'dir' ? 2 : -2); return; }
+    if (leitor.autoEstado().ativo && (acao === 'dir' || acao === 'esq')) { mudarVelocidade(acao === 'dir' ? 1 : -1); return; }
     if (acao === 'dir' || acao === 'proxima' || acao === 'baixo') paginar(1);
     else if (acao === 'esq' || acao === 'anterior' || acao === 'cima') paginar(-1);
     else if (acao === 'ok') { if (leitor.autoEstado().ativo) alternarAuto(false); else abrirMenu(); }
@@ -823,7 +823,7 @@ async function concluirPareamento(r) {
 // ---------------- Início ----------------
 async function iniciarSessao(sessao, dispositivoId) {
   est.dados = dadosSupabase(sessao, dispositivoId);
-  $('bib-conta').textContent = 'Conectada à conta ' + est.dados.conta();
+  $('bib-conta').textContent = 'Conectada à conta ' + est.dados.conta() + ' · versão ' + __VERSAO__;
   await comecar();
   ligarAoVivo();
   est.dados.ouvir({
@@ -879,6 +879,7 @@ async function comecar() {
 
 async function iniciar() {
   aplicarAparencia();
+  $('c-versao').textContent = 'Versão ' + __VERSAO__;
   window.addEventListener('resize', () => aplicarAparencia());
   if (MODO_TESTE) {
     $('banner-teste').hidden = false;
