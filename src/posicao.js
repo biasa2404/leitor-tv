@@ -1,6 +1,6 @@
 // Posição no modo rolagem: qual trecho está no alto da tela e como levar um trecho até lá.
 
-export function cfiNoTopo(rend) {
+export function cfiNoTopo(rend, leve) {
   try {
     const c = rend.manager.container;
     const cr = c.getBoundingClientRect();
@@ -12,8 +12,12 @@ export function cfiNoTopo(rend) {
       if (ir.bottom <= cr.top + 2 || ir.top >= cr.bottom) continue;
       const doc = v.contents.document;
       const y0 = Math.max(cr.top, ir.top) - ir.top;
-      for (let dy = 4; dy < Math.min(cr.height, ir.bottom - cr.top); dy += 12) {
-        for (let x = 8; x < ir.width; x += Math.max(20, Math.round(ir.width / 6))) {
+      const limite = Math.min(leve ? 160 : cr.height, ir.bottom - cr.top);
+      const xs = leve ? [24, Math.round(ir.width * 0.35), Math.round(ir.width * 0.6)] : null;
+      for (let dy = 4; dy < limite; dy += leve ? 16 : 12) {
+        const lista = xs || (() => { const a = []; for (let x = 8; x < ir.width; x += Math.max(20, Math.round(ir.width / 6))) a.push(x); return a; })();
+        for (let k = 0; k < lista.length; k++) {
+          const x = lista[k];
           let r = null;
           if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y0 + dy);
           else if (doc.caretPositionFromPoint) { const p = doc.caretPositionFromPoint(x, y0 + dy); if (p) { r = doc.createRange(); r.setStart(p.offsetNode, p.offset); } }

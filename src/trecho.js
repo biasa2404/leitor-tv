@@ -41,36 +41,60 @@ export function criarTrecho(alvo, camada) {
     atualizarAlvos();
   }
 
-  // Áreas tocáveis por cima de cada marcação: tocar nela abre a edição (o toque dentro do texto não chega no iPhone).
-  let alvosRaf = null;
+  // Áreas tocáveis sobre cada marcação. Ficam DENTRO da área que rola (rolam junto com o texto, sem
+  // recalcular a cada movimento) e recebem o toque, que dentro do capítulo não chega no iPhone.
+  let alvosT = null, camadaAlvos = null;
   function atualizarAlvos() {
-    if (alvosRaf) return;
-    alvosRaf = requestAnimationFrame(() => {
-      alvosRaf = null;
-      Array.prototype.slice.call(camada.querySelectorAll('.alvo-marca')).forEach(e => e.remove());
-      if (!rend) return;
-      const base = camada.getBoundingClientRect();
+    clearTimeout(alvosT);
+    alvosT = setTimeout(() => {
+      const c = container();
+      if (!c) return;
+      if (!camadaAlvos || camadaAlvos.parentNode !== c) {
+        camadaAlvos = document.createElement('div');
+        camadaAlvos.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:3';
+        c.style.position = c.style.position || 'relative';
+        c.appendChild(camadaAlvos);
+      }
+      camadaAlvos.innerHTML = '';
+      const cr = c.getBoundingClientRect();
       rend.manager.views.all().forEach(v => {
         if (!v.iframe || !v.contents) return;
         const ir = v.iframe.getBoundingClientRect();
+        const baseY = ir.top - cr.top + c.scrollTop, baseX = ir.left - cr.left;
         (areas.get(v.contents.document) || []).forEach(a => a.linhas.forEach(l => {
-          const top = ir.top + l.y - base.top, left = ir.left + l.x - base.left;
-          if (top + l.h < 0 || top > base.height) return;
           const d = document.createElement('div');
           d.className = 'alvo-marca';
           d.setAttribute('data-id', a.id);
-          d.style.cssText = 'position:absolute;pointer-events:auto;left:' + Math.round(left - 2) + 'px;top:' + Math.round(top - 2) + 'px;width:' + Math.round(l.w + 4) + 'px;height:' + Math.round(l.h + 4) + 'px';
-          camada.appendChild(d);
+          d.style.cssText = 'position:absolute;left:' + Math.round(baseX + l.x - 2) + 'px;top:' + Math.round(baseY + l.y - 2) + 'px;width:' + Math.round(l.w + 4) + 'px;height:' + Math.round(l.h + 4) + 'px';
+          camadaAlvos.appendChild(d);
         }));
       });
-    });
+    }, 150);
+  }
+  // toque curto numa marcação abre a edição; arrastar sobre ela rola normalmente
+  function ligarAlvos(c) {
+    let t0 = null;
+    c.addEventListener('touchstart', e => { const a = e.target.closest && e.target.closest('.alvo-marca'); if (!a) return; const t = e.touches[0]; t0 = { a, x: t.clientX, y: t.clientY, tempo: Date.now() }; }, { passive: true });
+    c.addEventListener('touchend', e => {
+      if (!t0) return; const t = e.changedTouches[0];
+      if (t && Math.abs(t.clientX - t0.x) < 10 && Math.abs(t.clientY - t0.y) < 10 && Date.now() - t0.tempo < 600 && !modoMarcar) {
+        if (e.cancelable) e.preventDefault();
+        emitir('toque', { id: t0.a.getAttribute('data-id') });
+      }
+      t0 = null;
+    }, { passive: false });
+    c.addEventListener('click', e => { const a = e.target.closest && e.target.closest('.alvo-marca'); if (a && !modoMarcar) emitir('toque', { id: a.getAttribute('data-id') }); });
   }
 
   // Avisa a TV sobre o trecho no alto (no máximo ~7 vezes por segundo).
-  let avisoT = null, avisoUlt = 0;
+  let avisoT = null, avisoUlt = 0, ultimoAviso = null;
   function avisarPosicao() {
     if (!rend) return;
-    const mandar = () => { avisoT = null; avisoUlt = Date.now(); const t = cfiNoTopo(rend); if (t) emitir('rolou', t.cfi); };
+    const mandar = () => {
+      avisoT = null; avisoUlt = Date.now();
+      const t = cfiNoTopo(rend, true);
+      if (t && t.cfi !== ultimoAviso) { ultimoAviso = t.cfi; emitir('rolou', t.cfi); }
+    };
     if (avisoT) return;
     const espera = Math.max(0, 140 - (Date.now() - avisoUlt));
     avisoT = setTimeout(mandar, espera);
@@ -155,11 +179,7 @@ export function criarTrecho(alvo, camada) {
     if (ini.moveu && c) { c.scrollTop += (ini.y - t.clientY); ini.y = t.clientY; }
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
-  function tocouAlvo(el) {
-    const a = el && el.closest && el.closest('.alvo-marca');
-    if (a && !modoMarcar) { emitir('toque', { id: a.getAttribute('data-id') }); return true; }
-    return false;
-  }
+  function tocouAlvo() { return false; }
   let ultimoToque = 0;
   camada.addEventListener('touchend', e => {
     const t = e.changedTouches[0];
@@ -212,6 +232,27 @@ export function criarTrecho(alvo, camada) {
     auto.raf = requestAnimationFrame(passoAuto);
   }
 
+  // No iPhone, mexer na posição da rolagem enquanto o texto ainda desliza no embalo do dedo
+  // interrompe o movimento (a sensação de "travar"). O leitor carrega capítulos vizinhos e remove os
+  // distantes ajustando essa posição; aqui isso só acontece quando a rolagem para.
+  function adiarCarregamentoDuranteRolagem() {
+    const m = rend && rend.manager, c = container();
+    if (!m || !c || m.__adiado) return;
+    m.__adiado = true;
+    m.settings.offset = Math.max(1200, Math.round(c.clientHeight * 2)); // carrega com folga, antes de chegar na borda
+    const checar = m.check.bind(m), aparar = m.trim.bind(m);
+    let ocioso = true, t = null;
+    c.addEventListener('scroll', () => {
+      ocioso = false;
+      clearTimeout(t);
+      t = setTimeout(() => { ocioso = true; m.q.enqueue(() => checar()); }, 260);
+    }, { passive: true });
+    c.addEventListener('touchstart', () => { ocioso = false; clearTimeout(t); }, { passive: true });
+    c.addEventListener('touchend', () => { clearTimeout(t); t = setTimeout(() => { ocioso = true; m.q.enqueue(() => checar()); }, 400); }, { passive: true });
+    m.check = function (a, b) { return ocioso ? checar(a, b) : Promise.resolve(); };
+    m.trim = function () { return ocioso ? aparar() : Promise.resolve(); };
+  }
+
   const api = {
     on(nome, f) { (ouvintes[nome] = ouvintes[nome] || []).push(f); },
     livroAtual: () => livroId,
@@ -233,7 +274,11 @@ export function criarTrecho(alvo, camada) {
       await rend.display(cfiInicial || undefined);
       if (cfiInicial) { await new Promise(r => setTimeout(r, 150)); alinhar(rend, cfiInicial, false, 4); }
       container().addEventListener('scroll', avisarPosicao, { passive: true });
-      container().addEventListener('scroll', atualizarAlvos, { passive: true });
+      ligarAlvos(container());
+      adiarCarregamentoDuranteRolagem();
+      // capítulos entram e saem conforme se rola: reposiciona as áreas de toque só nessas horas
+      rend.on('rendered', atualizarAlvos);
+      rend.on('removed', atualizarAlvos);
     },
 
     // Leva o celular até um trecho (só quando a pessoa pede).
